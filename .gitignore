@@ -1,0 +1,7 @@
+/target/
+/dist/
+# Never commit secrets or local data.
+.env
+config.json
+state.json
+*.log

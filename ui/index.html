@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noti YouTube</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ff0033'/%3E%3Cpath d='M12 8.6v14.8l12.3-7.4z' fill='white'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #1b1f24; --muted: #5d6876;
+    --border: #e1e5ea; --primary: #0068ff; --primary-hover: #0056d4; --on-primary: #ffffff; --yt: #ff0033;
+    --danger: #c5221f; --danger-bg: #fdecea; --ok: #137333; --ok-bg: #e6f4ea; --warn-text: #6b4a00; --warn-bg: #fff4d6;
+    --focus: 0 0 0 3px rgba(0, 104, 255, 0.35); --radius: 12px; color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1115; --surface: #161a20; --surface-2: #1e242c; --text: #e6e9ed; --muted: #9aa5b2; --border: #2a313b;
+      --primary: #3d8bff; --primary-hover: #64a2ff; --on-primary: #06101f; --danger: #ff7b72; --danger-bg: #3b1d1b;
+      --ok: #57c97b; --ok-bg: #15301e; --warn-text: #f2cf78; --warn-bg: #352a10; --focus: 0 0 0 3px rgba(61, 139, 255, 0.45);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 16px; }
+
+  header.top { padding: 28px 0 8px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+  .brand { display: flex; gap: 12px; align-items: center; min-width: 0; }
+  .logo { width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--yt); display: grid; place-items: center; }
+  .logo svg { width: 18px; height: 18px; fill: #fff; margin-left: 2px; }
+  h1 { font-size: 20px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .run { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .run-status { margin: 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.busy { background: var(--primary); animation: pulse 1s ease-in-out infinite; }
+  .dot.off { background: var(--danger); }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+
+  main { padding: 8px 0 32px; display: grid; gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  .count { font-weight: 600; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  code { font: 12.5px/1.4 ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .btn { font: inherit; font-weight: 600; font-size: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    border-radius: 8px; padding: 8px 14px; cursor: pointer; white-space: nowrap; min-height: 38px; }
+  .btn:hover:not(:disabled) { background: var(--surface-2); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn.danger { color: var(--danger); }
+  .btn.danger.armed { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn:disabled { opacity: 0.6; cursor: progress; }
+  .btn.small { font-size: 13px; padding: 5px 10px; min-height: 32px; }
+  .btn.link { border: 0; background: none; color: var(--primary); padding: 0; min-height: 0; font-weight: 600; }
+
+  input[type=text], input[type=password], input[type=number], textarea {
+    font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px; width: 100%; min-height: 38px; }
+  input:focus-visible, textarea:focus-visible { border-color: var(--primary); }
+  textarea { resize: vertical; }
+  textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; }
+
+  .msg { margin: 8px 0 0; font-size: 13.5px; }
+  .msg:empty { display: none; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--ok); }
+
+  .banner { border-radius: var(--radius); padding: 12px 16px; font-size: 14px; background: var(--warn-bg); color: var(--warn-text); }
+  .banner + .banner { margin-top: 8px; }
+  .banner.err { background: var(--danger-bg); color: var(--danger); }
+  .banner strong { display: block; margin-bottom: 2px; }
+  .banner .btn.link { color: inherit; text-decoration: underline; }
+
+  .add-row { display: flex; gap: 8px; align-items: flex-start; }
+  .add-row textarea { flex: 1; min-width: 0; }
+  .results { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13.5px; display: grid; gap: 4px; }
+  .results li { display: flex; gap: 8px; }
+  .results .mark { flex: none; width: 1.2em; text-align: center; font-weight: 700; }
+  .results .added { color: var(--ok); }
+  .results .exists { color: var(--muted); }
+  .results .error { color: var(--danger); }
+  .results .what { overflow-wrap: anywhere; }
+
+  .list { list-style: none; margin: 0; padding: 0; }
+  .ch { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+  .ch:first-child { border-top: 0; padding-top: 0; }
+  .ch:last-child { padding-bottom: 0; }
+  .thumb { width: 128px; aspect-ratio: 16 / 9; flex: none; border-radius: 8px; overflow: hidden; background: var(--surface-2);
+    display: grid; place-items: center; color: var(--muted); font-weight: 700; font-size: 22px; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ch.off .thumb, .ch.off .info { opacity: 0.55; }
+  .info { flex: 1; min-width: 0; }
+  .name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .name { font-weight: 650; color: var(--text); font-size: 15px; overflow-wrap: anywhere; }
+  .badge { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); color: var(--muted); }
+  .latest, .meta, .ch-err { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .latest a { color: var(--text); overflow-wrap: anywhere; }
+  .ch-err { color: var(--danger); }
+  .ctrl { display: flex; align-items: center; gap: 10px; flex: none; }
+
+  .pick { margin-top: 4px; font-size: 13px; position: relative; }
+  .pick summary { cursor: pointer; color: var(--muted); list-style: none; display: inline-flex; gap: 4px; align-items: center; border-radius: 6px; }
+  .pick summary::-webkit-details-marker { display: none; }
+  .pick summary::after { content: "▾"; font-size: 11px; }
+  .pick summary b { color: var(--text); font-weight: 600; }
+  .pick-menu { margin-top: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); display: grid; gap: 2px; max-width: 360px; }
+  .pick-menu .check { min-height: 30px; font-size: 13.5px; }
+  .pick-menu .sep { border-top: 1px solid var(--border); margin: 4px 0; }
+
+  .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--muted); }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .switch .track { width: 38px; height: 22px; border-radius: 999px; background: var(--border); position: relative; transition: background .15s; flex: none; }
+  .switch .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .switch input:checked + .track { background: var(--primary); }
+  .switch input:checked + .track::after { transform: translateX(16px); }
+  .switch input:focus-visible + .track { box-shadow: var(--focus); }
+  .switch input:disabled + .track { opacity: .5; }
+
+  .bot { padding: 12px 0; border-top: 1px solid var(--border); }
+  .bot:first-child { border-top: 0; padding-top: 0; }
+  .bot-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .bot-name { font-weight: 650; }
+  .bot-head .actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips { display: inline-flex; gap: 6px; flex-wrap: wrap; vertical-align: middle; }
+  .chip { font: 12.5px/1.4 ui-monospace, Consolas, monospace; background: var(--surface-2); border-radius: 999px; padding: 1px 8px; overflow-wrap: anywhere; }
+  .bot-recipients { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .bot-recipients.warn { color: var(--warn-text); }
+  .bot-edit { margin-top: 12px; padding: 14px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 12px; }
+  .bot-edit input, .bot-edit textarea { background: var(--surface); }
+  .found { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+  .found li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  .add-bot { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .add-bot summary { cursor: pointer; font-weight: 600; color: var(--primary); list-style: none; }
+  .add-bot summary::-webkit-details-marker { display: none; }
+  .add-bot form { display: grid; gap: 12px; margin-top: 12px; }
+
+  .history li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .history li:first-child { border-top: 0; padding-top: 0; }
+  .history li.empty, .history li.loading { display: block; }
+  .history time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .history .h-ch, .history .h-via { color: var(--muted); }
+  .history .h-title { color: var(--text); overflow-wrap: anywhere; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0 2px; margin: 0; }
+  .loading { color: var(--muted); font-size: 14px; }
+
+  .field label, .field .label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .settings { display: grid; gap: 14px; }
+  .row { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; }
+  .suffix { display: flex; align-items: center; gap: 8px; }
+  .suffix input { width: 96px; }
+  .suffix span { color: var(--muted); font-size: 14px; }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; min-height: 38px; }
+  .check input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0; flex: none; }
+  .actions-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg);
+    padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100vw - 32px); opacity: 0; pointer-events: none;
+    transition: opacity .2s, transform .2s; box-shadow: 0 6px 24px rgba(0,0,0,.2); z-index: 10; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.err { background: var(--danger); color: #fff; }
+  footer { color: var(--muted); font-size: 12.5px; padding: 0 0 28px; overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) { .dot.busy { animation: none; } .switch .track, .switch .track::after, .toast { transition: none; } }
+
+  @media (max-width: 600px) {
+    header.top { padding-top: 20px; }
+    .card { padding: 16px; }
+    .add-row { flex-direction: column; align-items: stretch; }
+    .ch { flex-wrap: wrap; align-items: flex-start; }
+    .thumb { width: 96px; }
+    .info { flex-basis: calc(100% - 110px); }
+    .ctrl { width: 100%; justify-content: space-between; padding-left: 110px; }
+    .history li { grid-template-columns: 1fr; gap: 2px; }
+    .grid2 { grid-template-columns: 1fr; }
+    .bot-head .actions { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg></div>
+      <div>
+        <h1>Noti YouTube</h1>
+        <p class="sub">Kênh có video mới thì bot Zalo báo kèm link</p>
+      </div>
+    </div>
+    <div class="run">
+      <p class="run-status"><span id="runDot" class="dot busy" aria-hidden="true"></span><span id="runText">Đang tải…</span></p>
+      <button id="checkNow" class="btn" type="button">Kiểm tra ngay</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banners" aria-live="polite"></div>
+
+    <section class="card" aria-labelledby="addTitle">
+      <h2 id="addTitle">Thêm kênh</h2>
+      <form id="addForm" novalidate>
+        <div class="add-row">
+          <label for="addInput" class="sr-only">Link kênh YouTube, mỗi dòng một kênh</label>
+          <textarea id="addInput" rows="3" spellcheck="false" placeholder="Dán link kênh, mỗi dòng một kênh. Ví dụ:&#10;youtube.com/@kenh1&#10;@kenh2"></textarea>
+          <button id="addBtn" class="btn primary" type="submit">Thêm kênh</button>
+        </div>
+      </form>
+      <p class="hint">Nhận <code>@tenkenh</code>, link kênh hoặc link một video của kênh; dán nhiều dòng cùng lúc được. Video đã có sẵn sẽ không bị báo lại. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> để thêm.</p>
+      <p id="addMsg" class="msg" role="status"></p>
+      <ul id="addResults" class="results" aria-live="polite"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="chTitle">
+      <h2 id="chTitle">Kênh đang theo dõi <span id="chCount" class="count" hidden></span></h2>
+      <ul id="channels" class="list"><li class="loading">Đang tải…</li></ul>
+    </section>
+
+    <section class="card" id="bots" aria-labelledby="botTitle">
+      <h2 id="botTitle">Bot Zalo <span id="botCount" class="count" hidden></span></h2>
+      <ul id="botList" class="list"><li class="loading">Đang tải…</li></ul>
+      <details id="addBot" class="add-bot">
+        <summary>+ Thêm bot Zalo</summary>
+        <form id="addBotForm" novalidate>
+          <div class="grid2">
+            <div class="field">
+              <label for="newBotName">Tên bot <span class="hint">(tuỳ chọn)</span></label>
+              <input id="newBotName" type="text" maxlength="60" autocomplete="off" placeholder="Ví dụ: Bot nhà mình">
+            </div>
+            <div class="field">
+              <label for="newBotToken">Bot token</label>
+              <input id="newBotToken" type="password" autocomplete="off" spellcheck="false" placeholder="Dán token Zalo gửi cho bạn">
+            </div>
+          </div>
+          <div class="field">
+            <label for="newBotChats">Người nhận (chat ID) <span class="hint">(tuỳ chọn, thêm sau cũng được)</span></label>
+            <textarea id="newBotChats" class="mono" rows="2" spellcheck="false" placeholder="Mỗi dòng một chat ID"></textarea>
+          </div>
+          <p class="hint" style="margin:0">Chưa có bot? Trong app Zalo tìm OA <b>Zalo Bot Manager</b> → <b>Tạo bot</b> (tên phải bắt đầu bằng "Bot") → Zalo nhắn token cho bạn.</p>
+          <div class="actions-row"><button id="addBotBtn" class="btn primary" type="submit">Thêm bot</button></div>
+          <p id="addBotMsg" class="msg" role="status"></p>
+        </form>
+      </details>
+    </section>
+
+    <section class="card" aria-labelledby="histTitle">
+      <h2 id="histTitle">Đã báo gần đây</h2>
+      <ul id="history" class="list history"><li class="loading">Đang tải…</li></ul>
+    </section>
+
+    <section class="card" aria-labelledby="setTitle">
+      <h2 id="setTitle">Cài đặt</h2>
+      <form id="settingsForm" class="settings" novalidate>
+        <div class="row">
+          <div class="field">
+            <label for="interval">Kiểm tra mỗi</label>
+            <div class="suffix"><input id="interval" type="number" min="1" max="1440" step="1" inputmode="numeric"><span>phút</span></div>
+          </div>
+          <label class="check"><input id="skipShorts" type="checkbox"> Không báo Shorts</label>
+          <label class="check"><input id="autostart" type="checkbox"> Tự chạy khi bật máy</label>
+        </div>
+        <p class="hint" style="margin:0">Nên để 3-5 phút: YouTube cập nhật danh sách video chậm vài phút, kiểm tra quá dày cũng không nhanh hơn.</p>
+        <div class="actions-row"><button id="saveBtn" class="btn primary" type="submit">Lưu cài đặt</button></div>
+        <p id="setMsg" class="msg" role="status"></p>
+      </form>
+    </section>
+  </main>
+
+  <footer id="footer">Noti YouTube chạy nền: icon ở khay hệ thống (góc phải thanh taskbar). Bấm vào icon để mở lại trang này.</footer>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  let status = null;
+  let settingsDirty = false;
+  const keys = { channels: '', bots: '', history: '' };
+  const openEditors = new Set();   // bot ids whose edit panel is open
+  const pendingFocusEditor = { id: null };
+
+  // ---------- helpers ----------
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') node.className = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else if (v === true) node.setAttribute(k, '');
+      else node.setAttribute(k, v);
+    }
+    for (const c of children.flat()) {
+      if (c === null || c === undefined || c === false) continue;
+      node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return node;
+  }
+
+  async function api(method, url, body) {
+    const opts = { method, headers: {} };
+    if (method !== 'GET' && method !== 'DELETE') {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body ?? {});
+    }
+    let res;
+    try { res = await fetch(url, opts); }
+    catch { throw new Error('Không kết nối được Noti YouTube. Tool còn đang chạy không?'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Lỗi ${res.status}`);
+    return data;
+  }
+
+  function ago(iso) {
+    if (!iso) return '';
+    const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (s < 60) return 'vừa xong';
+    if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
+    if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
+    if (s < 86400 * 30) return `${Math.floor(s / 86400)} ngày trước`;
+    return new Date(iso).toLocaleDateString('vi-VN');
+  }
+
+  function clock(iso) {
+    const d = new Date(iso);
+    const t = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    return new Date().toDateString() === d.toDateString() ? t : `${d.getDate()}/${d.getMonth() + 1} ${t}`;
+  }
+
+  let toastTimer;
+  function toast(text, isError = false) {
+    const t = $('#toast');
+    t.textContent = text;
+    t.className = `toast show${isError ? ' err' : ''}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast'; }, isError ? 6000 : 3500);
+  }
+
+  function setMsg(node, text, kind) {
+    node.textContent = text || '';
+    node.className = `msg${kind ? ' ' + kind : ''}`;
+  }
+
+  async function busy(button, label, fn) {
+    const old = button.textContent;
+    button.disabled = true;
+    button.textContent = label;
+    try { return await fn(); }
+    finally { button.disabled = false; button.textContent = old; }
+  }
+
+  function splitLines(text) {
+    return [...new Set(text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean))];
+  }
+
+  // A list being used (focus inside or a menu open) is not redrawn under the user's hands.
+  function inUse(list) {
+    return list.contains(document.activeElement) || list.querySelector('details[open]');
+  }
+
+  function twoStepDelete(btn, label, onConfirm) {
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.textContent = 'Bấm lần nữa để xoá';
+      btn.timer = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = label; }, 4000);
+      return;
+    }
+    clearTimeout(btn.timer);
+    onConfirm();
+  }
+
+  // ---------- render ----------
+  function render(s, force = false) {
+    status = s;
+    if (force) { keys.channels = keys.bots = keys.history = ''; }
+    renderRun(s);
+    renderBanners(s);
+    renderChannels(s);
+    renderBots(s);
+    renderHistory(s);
+    renderSettings(s);
+  }
+
+  function renderRun(s) {
+    const active = s.channels.filter((c) => c.enabled).length;
+    const dot = $('#runDot');
+    const text = $('#runText');
+    $('#checkNow').disabled = s.checking || !active;
+    if (s.checking) { dot.className = 'dot busy'; text.textContent = 'Đang kiểm tra…'; return; }
+    dot.className = 'dot';
+    const parts = [`Theo dõi ${active} kênh, mỗi ${s.settings.intervalMin} phút`];
+    if (s.nextRunAt && active) parts.push(`lần tới ${clock(s.nextRunAt)}`);
+    text.textContent = parts.join(' · ');
+    text.title = s.lastRunAt ? `Kiểm tra lần cuối: ${new Date(s.lastRunAt).toLocaleString('vi-VN')}` : '';
+  }
+
+  function renderBanners(s, offline) {
+    const box = $('#banners');
+    box.replaceChildren();
+    if (offline) {
+      box.append(el('div', { class: 'banner err' }, el('strong', {}, 'Không kết nối được Noti YouTube'),
+        'Tool đã bị tắt? Mở lại NotiYouTube.exe rồi tải lại trang này.'));
+      return;
+    }
+    const goBots = () => { $('#bots').scrollIntoView({ behavior: 'smooth' }); };
+    if (!s.bots.length) {
+      box.append(el('div', { class: 'banner' }, el('strong', {}, 'Chưa có bot Zalo'),
+        'Thêm một bot ở mục ', el('button', { class: 'btn link', type: 'button', onclick: () => { $('#addBot').open = true; goBots(); } }, 'Bot Zalo'),
+        ' để nhận thông báo.'));
+    } else {
+      const noChats = s.bots.filter((b) => !b.chatIds.length);
+      if (noChats.length) {
+        box.append(el('div', { class: 'banner' }, el('strong', {}, 'Bot chưa có người nhận'),
+          `${noChats.map((b) => b.name).join(', ')} chưa có chat ID nên chưa gửi được. `,
+          el('button', { class: 'btn link', type: 'button', onclick: goBots }, 'Thêm người nhận')));
+      }
+    }
+  }
+
+  function renderChannels(s) {
+    const list = $('#channels');
+    const key = JSON.stringify([s.channels, s.bots.map((b) => [b.id, b.name])]) + Math.floor(Date.now() / 60000);
+    if (key === keys.channels || (keys.channels && inUse(list))) return;
+    keys.channels = key;
+    const count = $('#chCount');
+    count.hidden = !s.channels.length;
+    count.textContent = s.channels.length;
+    if (!s.channels.length) {
+      list.replaceChildren(el('li', { class: 'empty' }, 'Chưa theo dõi kênh nào. Dán link kênh vào ô phía trên để bắt đầu.'));
+      return;
+    }
+    list.replaceChildren(...s.channels.map((c) => channelRow(c, s.bots)));
+  }
+
+  function botPicker(c, bots) {
+    if (bots.length < 2) return null; // with 0-1 bot there is nothing to choose
+    const all = c.botIds === null;
+    const chosen = all ? bots : bots.filter((b) => c.botIds.includes(b.id));
+    const label = all ? 'Tất cả bot' : chosen.map((b) => b.name).join(', ');
+    const allBox = el('input', { type: 'checkbox', checked: all });
+    const boxes = bots.map((b) => el('input', { type: 'checkbox', value: b.id, checked: all || c.botIds.includes(b.id), disabled: all }));
+    const save = async (botIds) => {
+      for (const x of [allBox, ...boxes]) x.disabled = true;
+      try {
+        const data = await api('PATCH', `/api/channels/${c.id}`, { botIds });
+        toast(`"${c.name}" báo qua: ${botIds === null ? 'tất cả bot' : bots.filter((b) => botIds.includes(b.id)).map((b) => b.name).join(', ')}.`);
+        details.open = false;
+        render(data.status, true);
+      } catch (err) {
+        toast(err.message, true);
+        render(status, true);
+      }
+    };
+    allBox.addEventListener('change', () => {
+      if (allBox.checked) save(null);
+      else for (const b of boxes) b.disabled = false; // now pick specific bots
+    });
+    for (const b of boxes) b.addEventListener('change', () => {
+      const ids = boxes.filter((x) => x.checked).map((x) => x.value);
+      if (!ids.length) { b.checked = true; toast('Chọn ít nhất 1 bot.', true); return; }
+      save(ids);
+    });
+    const details = el('details', { class: 'pick' },
+      el('summary', { 'aria-label': `Chọn bot báo cho kênh ${c.name}` }, 'Báo qua: ', el('b', {}, label)),
+      el('div', { class: 'pick-menu' },
+        el('label', { class: 'check' }, allBox, 'Tất cả bot (kể cả bot thêm sau)'),
+        el('div', { class: 'sep', 'aria-hidden': 'true' }),
+        bots.map((b, i) => el('label', { class: 'check' }, boxes[i], b.name))));
+    return details;
+  }
+
+  function channelRow(c, bots) {
+    const latest = c.latest;
+    const thumb = latest
+      ? el('a', { class: 'thumb', href: latest.url, target: '_blank', rel: 'noopener', tabindex: '-1', 'aria-hidden': 'true' },
+          el('img', { src: `https://i.ytimg.com/vi/${encodeURIComponent(latest.id)}/mqdefault.jpg`, alt: '', width: '320', height: '180',
+            decoding: 'async', onerror: (e) => e.target.remove() }))
+      : el('div', { class: 'thumb', 'aria-hidden': 'true' }, (c.name || '?').trim().charAt(0).toUpperCase());
+
+    const metaBits = [];
+    if (c.lastCheckedAt) metaBits.push(`Kiểm tra ${ago(c.lastCheckedAt)}`);
+    metaBits.push(c.sentCount ? `đã báo ${c.sentCount} video` : 'chưa báo video nào');
+
+    const toggle = el('input', { type: 'checkbox', role: 'switch', checked: c.enabled, 'aria-label': `Theo dõi ${c.name}`,
+      onchange: (e) => toggleChannel(c, e.target) });
+    const del = el('button', { class: 'btn small danger', type: 'button', 'aria-label': `Xoá kênh ${c.name}` }, 'Xoá');
+    del.addEventListener('click', () => twoStepDelete(del, 'Xoá', () =>
+      busy(del, 'Đang xoá…', () => api('DELETE', `/api/channels/${c.id}`))
+        .then((data) => { toast(`Đã bỏ theo dõi "${c.name}".`); render(data.status, true); })
+        .catch((err) => toast(err.message, true))));
+
+    return el('li', { class: `ch${c.enabled ? '' : ' off'}` },
+      thumb,
+      el('div', { class: 'info' },
+        el('div', { class: 'name-line' },
+          el('a', { class: 'name', href: c.url, target: '_blank', rel: 'noopener' }, c.name),
+          c.enabled ? null : el('span', { class: 'badge' }, 'Tạm dừng')),
+        latest
+          ? el('p', { class: 'latest' }, 'Mới nhất: ',
+              el('a', { href: latest.url, target: '_blank', rel: 'noopener' }, latest.title || latest.id),
+              latest.published ? ` · ${ago(latest.published)}` : '')
+          : el('p', { class: 'latest' }, 'Chưa có video nào.'),
+        c.lastError ? el('p', { class: 'ch-err' }, `⚠ ${c.lastError}`) : el('p', { class: 'meta' }, metaBits.join(' · ')),
+        botPicker(c, bots)),
+      el('div', { class: 'ctrl' },
+        el('label', { class: 'switch' }, toggle, el('span', { class: 'track', 'aria-hidden': 'true' }),
+          el('span', { 'aria-hidden': 'true' }, c.enabled ? 'Bật' : 'Tắt')),
+        del));
+  }
+
+  function renderBots(s) {
+    const list = $('#botList');
+    const key = JSON.stringify(s.bots);
+    if (key === keys.bots || (keys.bots && (openEditors.size || inUse(list)))) return;
+    keys.bots = key;
+    const count = $('#botCount');
+    count.hidden = !s.bots.length;
+    count.textContent = s.bots.length;
+    if (!s.bots.length) {
+      list.replaceChildren(el('li', { class: 'empty' }, 'Chưa có bot nào. Thêm bot ở bên dưới.'));
+      $('#addBot').open = true;
+    } else {
+      list.replaceChildren(...s.bots.map(botRow));
+    }
+    if (pendingFocusEditor.id) {
+      const input = list.querySelector(`[data-bot="${pendingFocusEditor.id}"] .find-btn`);
+      if (input) input.focus();
+      pendingFocusEditor.id = null;
+    }
+  }
+
+  function botRow(b) {
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const editing = openEditors.has(b.id);
+
+    const testBtn = el('button', { class: 'btn small', type: 'button', disabled: !b.chatIds.length }, 'Gửi tin thử');
+    testBtn.addEventListener('click', async () => {
+      try {
+        const data = await busy(testBtn, 'Đang gửi…', () => api('POST', `/api/bots/${b.id}/test`));
+        const failed = data.results.filter((r) => !r.ok);
+        if (!failed.length) setMsg(msg, `Đã gửi tin thử tới ${data.results.length} người nhận. Mở Zalo xem nhé.`, 'ok');
+        else setMsg(msg, failed.map((r) => `${r.chatId}: ${r.error}`).join(' · '), 'err');
+      } catch (err) { setMsg(msg, err.message, 'err'); }
+    });
+    const editBtn = el('button', { class: 'btn small', type: 'button', 'aria-expanded': String(editing) }, editing ? 'Đóng' : 'Sửa');
+    editBtn.addEventListener('click', () => {
+      if (openEditors.has(b.id)) openEditors.delete(b.id); else openEditors.add(b.id);
+      keys.bots = '';
+      renderBots(status);
+    });
+    const delBtn = el('button', { class: 'btn small danger', type: 'button', 'aria-label': `Xoá bot ${b.name}` }, 'Xoá');
+    delBtn.addEventListener('click', () => twoStepDelete(delBtn, 'Xoá', () =>
+      busy(delBtn, 'Đang xoá…', () => api('DELETE', `/api/bots/${b.id}`))
+        .then((data) => { openEditors.delete(b.id); toast(`Đã xoá bot "${b.name}".`); render(data.status, true); })
+        .catch((err) => toast(err.message, true))));
+
+    return el('li', { class: 'bot', 'data-bot': b.id },
+      el('div', { class: 'bot-head' },
+        el('span', { class: 'bot-name' }, b.name),
+        el('code', { title: 'Token (đã che)' }, b.tokenMasked),
+        el('div', { class: 'actions' }, testBtn, editBtn, delBtn)),
+      b.chatIds.length
+        ? el('p', { class: 'bot-recipients' }, 'Người nhận: ', el('span', { class: 'chips' }, b.chatIds.map((id) => el('span', { class: 'chip' }, id))))
+        : el('p', { class: 'bot-recipients warn' }, 'Chưa có người nhận: bấm "Sửa" rồi "Lấy chat ID".'),
+      msg,
+      editing ? botEditor(b) : null);
+  }
+
+  function botEditor(b) {
+    const nameInput = el('input', { type: 'text', maxlength: '60', value: b.name, autocomplete: 'off', id: `bn-${b.id}` });
+    const tokenInput = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'Để trống nếu không đổi', id: `bt-${b.id}` });
+    const chatsInput = el('textarea', { class: 'mono', rows: '2', spellcheck: 'false', id: `bc-${b.id}`, placeholder: 'Mỗi dòng một chat ID' });
+    chatsInput.value = b.chatIds.join('\n');
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const found = el('ul', { class: 'found', 'aria-live': 'polite' });
+
+    const findBtn = el('button', { class: 'btn small find-btn', type: 'button' }, 'Lấy chat ID');
+    findBtn.addEventListener('click', async () => {
+      setMsg(msg, 'Đang chờ tin nhắn (tối đa 20 giây)… Mở Zalo, nhắn một tin bất kỳ cho bot này.', '');
+      found.replaceChildren();
+      try {
+        const data = await busy(findBtn, 'Đang chờ…', () => api('POST', `/api/bots/${b.id}/updates`));
+        if (!data.chats.length) { setMsg(msg, 'Chưa thấy tin nhắn nào. Nhắn cho bot rồi bấm "Lấy chat ID" lại.', 'err'); return; }
+        setMsg(msg, 'Thấy tin nhắn từ:', 'ok');
+        found.replaceChildren(...data.chats.map((c) => {
+          const add = el('button', { class: 'btn small', type: 'button' }, 'Thêm vào người nhận');
+          add.addEventListener('click', () => {
+            const ids = splitLines(chatsInput.value);
+            if (!ids.includes(c.chatId)) chatsInput.value = [...ids, c.chatId].join('\n');
+            add.disabled = true; add.textContent = 'Đã thêm (nhớ bấm Lưu)';
+          });
+          return el('li', {}, el('b', {}, c.name), c.chatType ? ` (${c.chatType === 'PRIVATE' ? 'chat riêng' : c.chatType})` : '', ' ', el('code', {}, c.chatId), add);
+        }));
+      } catch (err) { setMsg(msg, err.message, 'err'); }
+    });
+
+    const saveBtn = el('button', { class: 'btn primary small', type: 'submit' }, 'Lưu');
+    const form = el('form', { class: 'bot-edit', novalidate: true },
+      el('div', { class: 'grid2' },
+        el('div', { class: 'field' }, el('label', { for: nameInput.id }, 'Tên bot'), nameInput),
+        el('div', { class: 'field' }, el('label', { for: tokenInput.id }, 'Đổi token'), tokenInput)),
+      el('div', { class: 'field' }, el('label', { for: chatsInput.id }, 'Người nhận (chat ID)'), chatsInput),
+      el('div', {},
+        el('div', { class: 'actions-row' }, findBtn, el('span', { class: 'hint', style: 'margin:0' }, 'Nhắn một tin cho bot trong Zalo rồi bấm, để lấy chat ID của bạn.')),
+        found),
+      el('div', { class: 'actions-row' }, saveBtn,
+        el('button', { class: 'btn small', type: 'button', onclick: () => { openEditors.delete(b.id); keys.bots = ''; renderBots(status); } }, 'Huỷ')),
+      msg);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = { name: nameInput.value, chatIds: splitLines(chatsInput.value) };
+      if (tokenInput.value.trim()) body.token = tokenInput.value.trim();
+      try {
+        const data = await busy(saveBtn, 'Đang lưu…', () => api('PATCH', `/api/bots/${b.id}`, body));
+        openEditors.delete(b.id);
+        toast(`Đã lưu bot "${nameInput.value.trim() || b.name}".`);
+        render(data.status, true);
+      } catch (err) { setMsg(msg, err.message, 'err'); }
+    });
+    return form;
+  }
+
+  function renderHistory(s) {
+    const key = JSON.stringify(s.history) + Math.floor(Date.now() / 60000);
+    if (key === keys.history) return;
+    keys.history = key;
+    const list = $('#history');
+    if (!s.history.length) {
+      list.replaceChildren(el('li', { class: 'empty' }, 'Chưa báo video nào. Khi kênh có video mới, nó sẽ hiện ở đây.'));
+      return;
+    }
+    list.replaceChildren(...s.history.map((h) =>
+      el('li', {},
+        el('time', { datetime: h.at, title: new Date(h.at).toLocaleString('vi-VN') }, clock(h.at)),
+        el('div', {},
+          el('span', { class: 'h-ch' }, `${h.channelName}${h.isShort ? ' · Short' : ''} — `),
+          el('a', { class: 'h-title', href: h.url, target: '_blank', rel: 'noopener' }, h.title || h.url),
+          h.bots && h.bots.length ? el('span', { class: 'h-via' }, ` · qua ${h.bots.join(', ')}`) : null))));
+  }
+
+  function renderSettings(s) {
+    $('#footer').textContent = `Noti YouTube ${s.version} chạy nền: icon ở khay hệ thống (góc phải thanh taskbar), bấm vào icon để mở lại trang này. Dữ liệu lưu ở ${s.dataDir}.`;
+    if (settingsDirty) return; // never overwrite what the user is editing
+    $('#interval').value = s.settings.intervalMin;
+    $('#skipShorts').checked = s.settings.skipShorts;
+    $('#autostart').checked = s.settings.autostart;
+  }
+
+  // ---------- actions ----------
+  async function refresh() {
+    try {
+      render(await api('GET', '/api/status'));
+    } catch {
+      $('#runDot').className = 'dot off';
+      $('#runText').textContent = 'Mất kết nối';
+      $('#checkNow').disabled = true;
+      renderBanners(null, true);
+    }
+  }
+
+  const MARK = { added: '✓', exists: '•', error: '✗' };
+  async function addChannels() {
+    const input = $('#addInput');
+    const msg = $('#addMsg');
+    const lines = splitLines(input.value.replace(/,/g, '\n'));
+    if (!lines.length) { setMsg(msg, 'Hãy dán link kênh hoặc gõ @tên kênh (mỗi dòng một kênh).', 'err'); input.focus(); return; }
+    setMsg(msg, '');
+    $('#addResults').replaceChildren();
+    try {
+      const data = await busy($('#addBtn'), lines.length > 1 ? `Đang thêm ${lines.length} kênh…` : 'Đang tìm kênh…',
+        () => api('POST', '/api/channels', { inputs: lines }));
+      const results = data.results;
+      const added = results.filter((r) => r.status === 'added').length;
+      const failed = results.filter((r) => r.status === 'error');
+      $('#addResults').replaceChildren(...results.map((r) =>
+        el('li', { class: r.status }, el('span', { class: 'mark', 'aria-hidden': 'true' }, MARK[r.status]),
+          el('span', { class: 'what' }, r.status === 'added' ? `Đã thêm: ${r.message}` : `${r.input}: ${r.message}`))));
+      setMsg(msg, added ? `Đã thêm ${added} kênh. Từ giờ kênh có video mới là bot báo qua Zalo.` : '', added ? 'ok' : '');
+      input.value = failed.map((r) => r.input).join('\n'); // keep only lines that need fixing
+      render(data.status, true);
+    } catch (err) {
+      setMsg(msg, err.message, 'err');
+      input.focus();
+    }
+  }
+
+  $('#addForm').addEventListener('submit', (e) => { e.preventDefault(); addChannels(); });
+  $('#addInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addChannels(); } });
+
+  async function toggleChannel(c, box) {
+    const enabled = box.checked;
+    box.disabled = true;
+    try {
+      const data = await api('PATCH', `/api/channels/${c.id}`, { enabled });
+      toast(enabled ? `Đã bật lại "${c.name}".` : `Đã tạm dừng "${c.name}".`);
+      render(data.status, true);
+    } catch (err) {
+      box.checked = !enabled;
+      toast(err.message, true);
+    } finally { box.disabled = false; }
+  }
+
+  $('#addBotForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('#addBotMsg');
+    const token = $('#newBotToken').value.trim();
+    if (!token) { setMsg(msg, 'Hãy dán token của bot.', 'err'); $('#newBotToken').focus(); return; }
+    try {
+      const data = await busy($('#addBotBtn'), 'Đang kiểm tra token…', () => api('POST', '/api/bots', {
+        name: $('#newBotName').value, token, chatIds: splitLines($('#newBotChats').value),
+      }));
+      for (const id of ['#newBotName', '#newBotToken', '#newBotChats']) $(id).value = '';
+      setMsg(msg, '');
+      $('#addBot').open = false;
+      const bot = data.status.bots.find((b) => b.id === data.id);
+      if (bot && !bot.chatIds.length) {
+        openEditors.add(bot.id); // next step: get a chat id
+        pendingFocusEditor.id = bot.id;
+        toast(`Đã thêm "${bot.name}". Giờ nhắn 1 tin cho bot trong Zalo rồi bấm "Lấy chat ID".`);
+      } else {
+        toast(`Đã thêm "${bot ? bot.name : 'bot'}".`);
+      }
+      render(data.status, true);
+    } catch (err) { setMsg(msg, err.message, 'err'); }
+  });
+
+  $('#checkNow').addEventListener('click', async () => {
+    $('#runDot').className = 'dot busy';
+    $('#runText').textContent = 'Đang kiểm tra…';
+    try {
+      const data = await busy($('#checkNow'), 'Đang kiểm tra…', () => api('POST', '/api/check'));
+      toast(data.sent ? `Có ${data.sent} video mới, đã báo qua Zalo.` : 'Không có video mới.');
+      render(data.status, true);
+    } catch (err) { toast(err.message, true); refresh(); }
+  });
+
+  for (const id of ['#interval', '#skipShorts', '#autostart']) $(id).addEventListener('input', () => { settingsDirty = true; });
+
+  $('#settingsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('#setMsg');
+    const intervalMin = Number($('#interval').value);
+    if (!Number.isInteger(intervalMin) || intervalMin < 1 || intervalMin > 1440) {
+      setMsg(msg, 'Số phút phải là số nguyên từ 1 đến 1440.', 'err');
+      $('#interval').focus();
+      return;
+    }
+    try {
+      const data = await busy($('#saveBtn'), 'Đang lưu…', () => api('PUT', '/api/settings', {
+        intervalMin, skipShorts: $('#skipShorts').checked, autostart: $('#autostart').checked,
+      }));
+      settingsDirty = false;
+      setMsg(msg, 'Đã lưu cài đặt.', 'ok');
+      render(data.status, true);
+    } catch (err) { setMsg(msg, err.message, 'err'); }
+  });
+
+  refresh();
+  setInterval(refresh, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+[package]
+name = "noti-youtube"
+version = "1.0.0"
+edition = "2024"
+description = "Zalo Bot alerts for new YouTube uploads (Windows tray app)"
+publish = false
+
+[[bin]]
+name = "NotiYouTube"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting"] }
+tiny_http = "0.12"
+tray-icon = "0.27"
+ureq = "3"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
