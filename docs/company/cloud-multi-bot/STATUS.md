@@ -10,7 +10,7 @@ Task (director, 22/12/2026): (1) add many channels at once, (2) multiple Zalo bo
 - [x] 4 Build: Rust app at repo root; Node version moved to `legacy/node/`
 - [x] 5 Verify: `05-verify.md`
 - [x] 6 Review + security: **skipped by the director** (see `06-review.md`); getUpdates "Request timeout" fix built but not re-tested
-- [ ] 7 Ship: `dist\NotiYouTube-1.0.0-windows-x64.zip` built (SHA256 BAFC4F13…59CC); **waiting for G4** (repo, commit/push, sharing, legacy cleanup)
+- [x] 7 Ship: G4 approved (public repo, delete legacy, public release); see `07-ship.md`
 - [x] 8 Handoff: README.md, CLAUDE.md, packaging/HUONG-DAN.txt, D:\codes\CLAUDE.md updated
 
 ## Decisions
@@ -23,7 +23,10 @@ Task (director, 22/12/2026): (1) add many channels at once, (2) multiple Zalo bo
 - The director's real instance: `dist\NotiYouTube.exe --background` (started detached with Start-Process, survives the session), data in `%APPDATA%\NotiYouTube`, bot "Bot chính" (token from video-autopilot, DPAPI) with the director's chat id, **no channels yet**, autostart **off**. While it runs, `dist\NotiYouTube.exe` is locked: quit it from the tray before re-running `package.ps1`.
 - Test instances were stopped; autostart registry value was set and removed during testing (verified removed).
 
-## Next (G4)
-1. Create private repo `hoangduytn1703/noti-youtube` and commit/push?
-2. Delete `legacy/node` (holds a plain-text bot token in `.env`)?
-3. How to share the zip with friends (a private repo's releases are not downloadable by them): send the file directly, or a public release repo.
+## Done (G4, 22/12)
+- Public repo https://github.com/hoangduytn1703/noti-youtube, release v1.0.0 with the zip; `legacy/node` deleted.
+
+## Possible next steps (not requested)
+- Independent code/security review of `src/` (skipped by the director).
+- Re-run `cargo test` after the getUpdates "Request timeout" fix.
+- Code signing to avoid the SmartScreen warning.
