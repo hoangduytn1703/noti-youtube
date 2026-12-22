@@ -26,6 +26,10 @@ Task (director, 22/12/2026): (1) add many channels at once, (2) multiple Zalo bo
 ## Done (G4, 22/12)
 - Public repo https://github.com/hoangduytn1703/noti-youtube, release v1.0.0 with the zip; `legacy/node` deleted.
 
+## After v1.0.0 (22/12)
+- 1.0.1: feed URL cache-busting (YouTube served stale RSS). Not released separately.
+- 1.1.0: in-app self-update from GitHub Releases (+ `spawn_detached` fix for inherited sockets). 24 tests; e2e update test against a fake release server (bad SHA refused, good SHA swaps + restarts, `.old.exe` removed). The director's instance runs 1.1.0. **Not committed / released yet** (waiting for the director).
+
 ## Possible next steps (not requested)
 - Independent code/security review of `src/` (skipped by the director).
 - Re-run `cargo test` after the getUpdates "Request timeout" fix.

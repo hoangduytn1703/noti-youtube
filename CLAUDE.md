@@ -14,6 +14,7 @@ Process docs: `docs/company/cloud-multi-bot/` (the cloud/Vercel plan was dropped
 - `src/model.rs`: `Config` / `State` serde types (camelCase, tolerant of old files) and `sanitize()`.
 - `src/store.rs`: files in `%APPDATA%\NotiYouTube` (override with env `NOTIYT_DATA_DIR` for dev/tests), atomic writes, `app.log` (rotated at 1 MB).
 - `src/win.rs`: DPAPI (`dpapi:<base64>`; plain values are read as-is), HKCU Run value `NotiYouTube` = `"<exe>" --background`, `ShellExecuteW`, `MessageBoxW`, local time.
+- `src/update.rs`: self-update from GitHub Releases (`releases/latest` of this repo): needs assets `NotiYouTube.exe` + `NotiYouTube.exe.sha256` (sha256sum format, made by `package.ps1` in `dist\release\`). Only newer versions; downloads only from https github.com / *.githubusercontent.com; checks MZ header + SHA256; renames the running exe to `<name>.old.exe`, writes the new one in place, starts it with `--background --updated` via `win::spawn_detached`, quits; the new process waits up to 20 s for the port and deletes the `.old.exe`. App side: `App::check_update` / `install_update` / `run_update_checks` (20 s after start, then every 12 h); API `POST /api/update/check`, `POST /api/update/install`; status has `update` and `startedAt` (the UI polls `startedAt` to see the restart).
 - `src/icon.rs`: icon drawn in code; used for the tray and, via `build.rs` (`#[path]` include), the exe .ico + VERSIONINFO (`embed-resource`).
 - `ui/index.html`: whole UI, vanilla JS, renders with `textContent` only (channel names, titles and Zalo names are untrusted).
 - `packaging/`: `package.ps1` (test unless `-SkipTests`, release build, zip into `dist/`), `HUONG-DAN.txt` (guide shipped in the zip).
@@ -28,7 +29,10 @@ Process docs: `docs/company/cloud-multi-bot/` (the cloud/Vercel plan was dropped
 - Never log or return a token; the UI only gets `tokenMasked`.
 
 ## Gotchas
-- The director's own instance runs from `dist\NotiYouTube.exe`, which is then locked: quit it from the tray before `package.ps1`.
+- Feed requests must use a unique URL (`feed::feed_url(id, nonce)`, `&nc=<nanos>`): YouTube's cache served the plain feed URL 10+ minutes stale (still listing deleted videos, missing a new public one) on 3 of 4 requests (22/12, fixed in 1.0.1).
+- Never start the app (or any long-lived child) with `std::process::Command`: it always inherits handles, and tiny_http's `try_clone`d connection sockets are inheritable, so the child keeps old browser connections open and the UI hangs. Use `win::spawn_detached` (`CreateProcessW`, bInheritHandles = FALSE); test `win::tests::spawned_process_does_not_keep_our_sockets_open`.
+- Dev/test overrides: `NOTIYT_DATA_DIR`, `NOTIYT_PORT` (run a test copy next to the real one on 4730), `NOTIYT_UPDATE_URL` (fake release server; http allowed only on its host).
+- The director's own instance runs from `dist\NotiYouTube.exe` (since 1.1.0 it updates itself from GitHub). `package.ps1` writes to `dist\release\` and the zip, never to `dist\NotiYouTube.exe`.
 - MinGW always links its own `default-manifest.o`; do not add another manifest in `build.rs` (".rsrc merge failure"). DPI awareness is set at runtime (`SetProcessDpiAwarenessContext`).
 - Zalo `getUpdates` (the "Lấy chat ID" button) steals updates from any other program long-polling the same bot (the director's bot is shared with `flow-AI/video-autopilot`).
 - The exe is unsigned: SmartScreen warns on first run.

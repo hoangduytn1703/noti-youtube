@@ -9,6 +9,7 @@ mod model;
 mod net;
 mod server;
 mod store;
+mod update;
 mod win;
 
 use app::App;
@@ -23,15 +24,20 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PostThreadMessageW, TranslateMessage, WM_QUIT};
 
-const PORT: u16 = 4730;
+const DEFAULT_PORT: u16 = 4730;
 const APP_TITLE: &str = "Noti YouTube";
 
-/// Is the program already listening on PORT this app (and not something else)?
-fn existing_instance_answers() -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+/// 4730, or NOTIYT_PORT when set (development and tests).
+fn port() -> u16 {
+    std::env::var("NOTIYT_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
+}
+
+/// Is the program already listening on the port this app (and not something else)?
+fn existing_instance_answers(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let request = format!("GET /api/ping HTTP/1.1\r\nHost: localhost:{PORT}\r\nConnection: close\r\n\r\n");
+    let request = format!("GET /api/ping HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
     }
@@ -40,24 +46,55 @@ fn existing_instance_answers() -> bool {
     response.contains("noti-youtube")
 }
 
+/// Delete the exe left by a previous update (it may still be closing for a few seconds).
+fn remove_old_exe_later() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let old = update::old_exe_path(&exe);
+    if !old.exists() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..30 {
+            if std::fs::remove_file(&old).is_ok() || !old.exists() {
+                log("Đã xoá bản cũ sau khi cập nhật.");
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
 fn main() {
     // Sharp tray menu on high-DPI screens (no manifest: MinGW links its own default one).
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let background = std::env::args().any(|a| a == "--background");
-    let url = format!("http://localhost:{PORT}");
+    let after_update = std::env::args().any(|a| a == "--updated");
+    let port = port();
+    let url = format!("http://localhost:{port}");
 
-    // One instance only: the web port doubles as the lock.
-    let server = match tiny_http::Server::http(("127.0.0.1", PORT)) {
+    // One instance only: the web port doubles as the lock. Right after an update the old
+    // process is still closing, so wait up to 20 s for it to free the port.
+    let mut bound = tiny_http::Server::http(("127.0.0.1", port));
+    if after_update {
+        for _ in 0..80 {
+            if bound.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            bound = tiny_http::Server::http(("127.0.0.1", port));
+        }
+    }
+    let server = match bound {
         Ok(s) => s,
         Err(_) => {
-            if existing_instance_answers() {
+            if existing_instance_answers(port) {
                 if !background {
                     win::open_url(&url);
                 }
             } else {
                 win::message_box(
                     APP_TITLE,
-                    &format!("Cổng {PORT} đang bị một chương trình khác dùng, nên Noti YouTube không mở được.\n\nTắt chương trình đó rồi mở lại Noti YouTube."),
+                    &format!("Cổng {port} đang bị một chương trình khác dùng, nên Noti YouTube không mở được.\n\nTắt chương trình đó rồi mở lại Noti YouTube."),
                 );
             }
             return;
@@ -80,18 +117,24 @@ fn main() {
         }
     };
     log(&format!("Khởi động {APP_TITLE} {} tại {url}, dữ liệu ở {}", env!("CARGO_PKG_VERSION"), app.store_dir()));
+    remove_old_exe_later();
 
     {
         let app = app.clone();
-        std::thread::spawn(move || server::serve(server, app, PORT));
+        std::thread::spawn(move || server::serve(server, app, port));
     }
     {
         let app = app.clone();
         std::thread::spawn(move || app.run_scheduler());
     }
+    {
+        let app = app.clone();
+        std::thread::spawn(move || app.run_update_checks());
+    }
 
     // Tray icon + menu on the main thread, driven by a plain Win32 message loop.
     let main_thread = unsafe { GetCurrentThreadId() };
+    win::set_main_thread();
     let open_item = MenuItem::new("Mở giao diện", true, None);
     let check_item = MenuItem::new("Kiểm tra ngay", true, None);
     let quit_item = MenuItem::new("Thoát", true, None);

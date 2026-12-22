@@ -6,7 +6,7 @@ use crate::model::{
 };
 use crate::net::{ChatInfo, Net};
 use crate::store::{Store, log};
-use crate::win;
+use crate::{update, win};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -58,6 +58,17 @@ pub struct App {
     wake: Mutex<Wake>,
     wake_cv: Condvar,
     next_run: Mutex<Option<SystemTime>>,
+    started_at: String,
+    update_source: update::Source,
+    update: Mutex<UpdateState>,
+    installing: AtomicBool,
+}
+
+#[derive(Default)]
+struct UpdateState {
+    latest: Option<update::Release>,
+    checked_at: Option<String>,
+    error: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,6 +113,12 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}{:x}{:x}", nanos, COUNTER.fetch_add(1, Ordering::Relaxed))
 }
 
+/// Feed URL that bypasses YouTube's stale cache (unique per request).
+fn fresh_feed_url(channel_id: &str) -> String {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    feed::feed_url(channel_id, nanos)
+}
+
 fn latest_of(feed: &Feed) -> Option<LatestVideo> {
     feed.videos.first().map(|v: &Video| LatestVideo {
         id: v.id.clone(),
@@ -141,6 +158,10 @@ impl App {
             wake: Mutex::new(Wake::default()),
             wake_cv: Condvar::new(),
             next_run: Mutex::new(None),
+            started_at: now_iso(),
+            update_source: update::Source::from_env(),
+            update: Mutex::new(UpdateState::default()),
+            installing: AtomicBool::new(false),
         })
     }
 
@@ -223,7 +244,7 @@ impl App {
     }
 
     fn check_channel(&self, channel: &Channel) -> Result<usize, String> {
-        let feed = feed::parse_feed(&self.net.fetch_youtube(&feed::feed_url(&channel.id))?);
+        let feed = feed::parse_feed(&self.net.fetch_youtube(&fresh_feed_url(&channel.id))?);
         let id = channel.id.clone();
 
         // Decide what to send while holding the lock; send without it.
@@ -370,7 +391,7 @@ impl App {
         }
         let xml = self
             .net
-            .fetch_youtube(&feed::feed_url(&id))
+            .fetch_youtube(&fresh_feed_url(&id))
             .map_err(|e| format!("Tìm thấy kênh nhưng không đọc được danh sách video: {e}"))?;
         Ok((id, Some(feed::parse_feed(&xml))))
     }
@@ -476,7 +497,7 @@ impl App {
         let primed = if enabled == Some(true) && !was_enabled {
             let xml = self
                 .net
-                .fetch_youtube(&feed::feed_url(id))
+                .fetch_youtube(&fresh_feed_url(id))
                 .map_err(|e| UserError(format!("Không bật lại được: {e}")))?;
             Some(feed::parse_feed(&xml))
         } else {
@@ -683,8 +704,104 @@ impl App {
         lock(&self.data).config.channels.iter().filter(|c| c.enabled).count()
     }
 
+    // ---------- self-update ----------
+
+    fn fetch_latest_release(&self) -> Result<update::Release, String> {
+        update::parse_release(&self.net.fetch_github_json(&self.update_source.api_url)?)
+    }
+
+    /// Ask GitHub for the latest release and remember the answer for the UI.
+    pub fn check_update(&self) -> Res<()> {
+        let result = self.fetch_latest_release();
+        let mut u = lock(&self.update);
+        u.checked_at = Some(now_iso());
+        match result {
+            Ok(release) => {
+                if update::is_newer(&release.version, env!("CARGO_PKG_VERSION")) {
+                    log(&format!("Có bản mới {} trên GitHub.", release.version));
+                }
+                u.latest = Some(release);
+                u.error = None;
+                Ok(())
+            }
+            Err(e) => {
+                u.error = Some(e.clone());
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Download, verify and swap in the latest release, start it, then quit this process.
+    pub fn install_update(&self) -> Res<String> {
+        if self.installing.swap(true, Ordering::SeqCst) {
+            return Err("Đang cập nhật, chờ một chút.".into());
+        }
+        let result = self.install_update_inner();
+        if result.is_err() {
+            self.installing.store(false, Ordering::SeqCst);
+        }
+        result
+    }
+
+    fn install_update_inner(&self) -> Res<String> {
+        let current = env!("CARGO_PKG_VERSION");
+        let release = self.fetch_latest_release()?; // fresh answer, not the cached one
+        if !update::is_newer(&release.version, current) {
+            return Err(format!("Bạn đang dùng bản mới nhất ({current}).").into());
+        }
+        let (Some(exe_url), Some(sha_url)) = (release.exe_url.clone(), release.sha_url.clone()) else {
+            return Err("Bản mới chưa có file để tự cập nhật; tải thủ công trên trang GitHub.".into());
+        };
+        if !self.update_source.allows_download(&exe_url) || !self.update_source.allows_download(&sha_url) {
+            return Err("Link tải bản mới không phải của GitHub, đã huỷ.".into());
+        }
+        log(&format!("Đang tải bản {}…", release.version));
+        let sha_file = self.net.fetch_bytes(&sha_url, 4096)?;
+        let bytes = self.net.fetch_bytes(&exe_url, update::MAX_EXE_BYTES)?;
+        update::verify_exe(&bytes, &String::from_utf8_lossy(&sha_file))?;
+
+        let exe = std::env::current_exe().map_err(|e| UserError(format!("Không tìm được file tool ({e}).")))?;
+        self.persist();
+        update::swap_exe(&exe, &bytes)?;
+        if let Err(e) = win::spawn_detached(&exe, "--background --updated") {
+            update::rollback(&exe);
+            return Err(format!("Không chạy được bản mới ({e}), đã giữ lại bản cũ.").into());
+        }
+        log(&format!("Đã cài bản {}, khởi động lại.", release.version));
+        // Let the HTTP answer go out, then quit so the new process can take the port.
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(600));
+            win::request_quit();
+        });
+        Ok(release.version)
+    }
+
+    /// Background check: shortly after start, then every 12 hours (GitHub allows 60 calls/hour).
+    pub fn run_update_checks(&self) {
+        std::thread::sleep(Duration::from_secs(20));
+        loop {
+            let _ = self.check_update();
+            std::thread::sleep(Duration::from_secs(12 * 3600));
+        }
+    }
+
+    fn update_snapshot(&self) -> Value {
+        let current = env!("CARGO_PKG_VERSION");
+        let u = lock(&self.update);
+        let newer = u.latest.as_ref().filter(|r| update::is_newer(&r.version, current));
+        json!({
+            "current": current,
+            "available": newer.is_some(),
+            "latest": newer,
+            "checkedAt": u.checked_at,
+            "error": u.error,
+            "installing": self.installing.load(Ordering::SeqCst),
+        })
+    }
+
     pub fn snapshot(&self) -> Value {
         let next_run = *lock(&self.next_run);
+        let update = self.update_snapshot();
         let d = lock(&self.data);
         let bots: Vec<Value> = d
             .config
@@ -721,6 +838,8 @@ impl App {
             .collect();
         json!({
             "version": env!("CARGO_PKG_VERSION"),
+            "startedAt": self.started_at,
+            "update": update,
             "dataDir": self.store_dir(),
             "settings": {
                 "intervalMin": d.config.interval_min,

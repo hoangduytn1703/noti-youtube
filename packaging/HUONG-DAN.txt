@@ -2,7 +2,8 @@ NOTI YOUTUBE - Bot Zalo báo khi kênh YouTube có video mới
 ==========================================================
 
 1. CHẠY
-   - Giải nén, nháy đúp NotiYouTube.exe. Trình duyệt tự mở trang http://localhost:4730
+   - Giải nén vào một thư mục cố định (vd Documents\NotiYouTube), nháy đúp NotiYouTube.exe.
+     Trình duyệt tự mở trang http://localhost:4730
    - Lần đầu Windows có thể hiện "Windows protected your PC" (vì file chưa ký số):
      bấm "More info" (Thông tin thêm) -> "Run anyway" (Vẫn chạy).
    - Tool chạy nền, có icon ô đỏ ở khay hệ thống (góc phải thanh taskbar, có thể nằm trong mũi tên ^).
@@ -28,6 +29,10 @@ NOTI YOUTUBE - Bot Zalo báo khi kênh YouTube có video mới
    - "Kiểm tra mỗi ... phút": nên để 3-5 phút.
    - "Tự chạy khi bật máy": bật để tool tự chạy mỗi lần mở máy.
    - Máy phải bật (không ngủ) thì tool mới báo được.
+
+6. CẬP NHẬT
+   - Khi có bản mới, đầu trang hiện "Có bản mới ..." -> bấm "Cập nhật ngay". Tool tự tải, tự khởi động lại,
+     bot và kênh giữ nguyên. Muốn kiểm tra ngay: mục Cài đặt -> "Kiểm tra bản mới".
 
 Dữ liệu (bot, kênh) lưu ở %APPDATA%\NotiYouTube. Token được Windows mã hoá, chỉ tài khoản Windows của bạn đọc được.
 Muốn gỡ: tắt "Tự chạy khi bật máy", Thoát tool, xoá NotiYouTube.exe và thư mục %APPDATA%\NotiYouTube.

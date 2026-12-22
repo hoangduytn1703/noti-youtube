@@ -111,8 +111,10 @@ pub fn find_channel_id_in_page(html: &str) -> Option<String> {
     PAGE_ID_RES.iter().find_map(|re| re.captures(html).map(|c| c[1].to_string()))
 }
 
-pub fn feed_url(channel_id: &str) -> String {
-    format!("https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}")
+/// The channel feed URL with a value that must change on every request: YouTube's cache serves
+/// stale copies of the plain URL (seen 10+ minutes old, still listing deleted videos).
+pub fn feed_url(channel_id: &str, nonce: u128) -> String {
+    format!("https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}&nc={nonce}")
 }
 
 pub fn decode_xml(text: &str) -> String {
@@ -289,6 +291,17 @@ mod tests {
         assert!(f.videos[1].is_short);
         assert_eq!(f.videos[1].url, "https://www.youtube.com/shorts/SHORT000002");
         assert_eq!(f.videos[2].published, "2026-12-20T01:00:00+00:00");
+    }
+
+    #[test]
+    fn feed_url_is_unique_per_request() {
+        // YouTube's cache serves stale copies of the plain feed URL (minutes old, even listing
+        // deleted videos); a URL that changes on every request gets a fresh copy.
+        let id = "UCvqCiJlwPK10rSYNsA6u2ZA";
+        let a = feed_url(id, 1);
+        let b = feed_url(id, 2);
+        assert_ne!(a, b);
+        assert!(a.starts_with(&format!("https://www.youtube.com/feeds/videos.xml?channel_id={id}&")));
     }
 
     #[test]

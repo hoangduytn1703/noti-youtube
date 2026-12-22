@@ -175,6 +175,16 @@ fn route(req: &mut Request, app: &SharedApp, hosts: &[String; 2]) -> Resp {
                 )?;
                 json_resp(200, &json!({ "status": app.snapshot() }))
             }
+            (Method::Post, ["api", "update", "check"]) => {
+                read_json(req)?;
+                app.check_update()?;
+                json_resp(200, &json!({ "status": app.snapshot() }))
+            }
+            (Method::Post, ["api", "update", "install"]) => {
+                read_json(req)?;
+                let version = app.install_update()?;
+                json_resp(200, &json!({ "version": version, "restarting": true }))
+            }
             (Method::Post, ["api", "check"]) => {
                 read_json(req)?;
                 let sent = app.check_all();

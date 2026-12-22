@@ -11,12 +11,14 @@
     --border: #e1e5ea; --primary: #0068ff; --primary-hover: #0056d4; --on-primary: #ffffff; --yt: #ff0033;
     --danger: #c5221f; --danger-bg: #fdecea; --ok: #137333; --ok-bg: #e6f4ea; --warn-text: #6b4a00; --warn-bg: #fff4d6;
     --focus: 0 0 0 3px rgba(0, 104, 255, 0.35); --radius: 12px; color-scheme: light;
+    --info-bg: #eaf2ff; --info-border: #c7dbff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0e1115; --surface: #161a20; --surface-2: #1e242c; --text: #e6e9ed; --muted: #9aa5b2; --border: #2a313b;
       --primary: #3d8bff; --primary-hover: #64a2ff; --on-primary: #06101f; --danger: #ff7b72; --danger-bg: #3b1d1b;
       --ok: #57c97b; --ok-bg: #15301e; --warn-text: #f2cf78; --warn-bg: #352a10; --focus: 0 0 0 3px rgba(61, 139, 255, 0.45);
+      --info-bg: #142338; --info-border: #24406a;
       color-scheme: dark;
     }
   }
@@ -76,6 +78,12 @@
   .banner + .banner { margin-top: 8px; }
   .banner.err { background: var(--danger-bg); color: var(--danger); }
   .banner strong { display: block; margin-bottom: 2px; }
+  .banner.info { background: var(--info-bg); color: var(--text); border: 1px solid var(--info-border); }
+  #updateBox:empty, #banners:empty { display: none; }
+  .notes { margin-top: 6px; font-size: 13.5px; }
+  .notes summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+  .notes-body { white-space: pre-wrap; margin-top: 6px; max-height: 200px; overflow: auto; color: var(--muted); overflow-wrap: anywhere; }
+  .version-row { border-top: 1px solid var(--border); padding-top: 12px; }
   .banner .btn.link { color: inherit; text-decoration: underline; }
 
   .add-row { display: flex; gap: 8px; align-items: flex-start; }
@@ -201,6 +209,7 @@
   </header>
 
   <main>
+    <div id="updateBox" aria-live="polite"></div>
     <div id="banners" aria-live="polite"></div>
 
     <section class="card" aria-labelledby="addTitle">
@@ -268,6 +277,11 @@
         <p class="hint" style="margin:0">Nên để 3-5 phút: YouTube cập nhật danh sách video chậm vài phút, kiểm tra quá dày cũng không nhanh hơn.</p>
         <div class="actions-row"><button id="saveBtn" class="btn primary" type="submit">Lưu cài đặt</button></div>
         <p id="setMsg" class="msg" role="status"></p>
+        <div class="actions-row version-row">
+          <span id="versionInfo" class="hint" style="margin:0"></span>
+          <button id="checkUpdateBtn" class="btn small" type="button">Kiểm tra bản mới</button>
+        </div>
+        <p id="updMsg" class="msg" role="status"></p>
       </form>
     </section>
   </main>
@@ -379,6 +393,7 @@
     status = s;
     if (force) { keys.channels = keys.bots = keys.history = ''; }
     renderRun(s);
+    renderUpdate(s);
     renderBanners(s);
     renderChannels(s);
     renderBots(s);
@@ -397,6 +412,71 @@
     if (s.nextRunAt && active) parts.push(`lần tới ${clock(s.nextRunAt)}`);
     text.textContent = parts.join(' · ');
     text.title = s.lastRunAt ? `Kiểm tra lần cuối: ${new Date(s.lastRunAt).toLocaleString('vi-VN')}` : '';
+  }
+
+  // ---------- self-update ----------
+  let updateKey = '';
+  let installing = false;
+
+  function renderUpdate(s) {
+    const u = s.update;
+    $('#versionInfo').textContent = `Phiên bản ${u.current}` + (u.checkedAt ? ` · kiểm tra bản mới ${ago(u.checkedAt)}` : '');
+    if (installing) return;
+    const key = JSON.stringify([u.available, u.latest && u.latest.version]);
+    if (key === updateKey) return;
+    updateKey = key;
+    const box = $('#updateBox');
+    if (!u.available) { box.replaceChildren(); return; }
+    const btn = el('button', { class: 'btn primary small', type: 'button' }, 'Cập nhật ngay');
+    const msg = el('p', { class: 'msg', role: 'status' });
+    btn.addEventListener('click', () => installUpdate(btn, msg));
+    const notes = (u.latest.notes || '').trim();
+    box.replaceChildren(el('div', { class: 'banner info' },
+      el('strong', {}, `Có bản mới ${u.latest.version}`),
+      `Bạn đang dùng ${u.current}. Cập nhật mất khoảng 10 giây; bot, kênh và cài đặt được giữ nguyên.`,
+      notes ? el('details', { class: 'notes' }, el('summary', {}, 'Có gì mới'), el('div', { class: 'notes-body' }, notes)) : null,
+      el('div', { class: 'actions-row', style: 'margin-top:10px' }, btn,
+        u.latest.pageUrl ? el('a', { href: u.latest.pageUrl, target: '_blank', rel: 'noopener' }, 'Xem trên GitHub') : null),
+      msg));
+  }
+
+  async function installUpdate(btn, msg) {
+    installing = true;
+    const startedAt = status.startedAt;
+    btn.disabled = true;
+    btn.textContent = 'Đang tải bản mới…';
+    setMsg(msg, '');
+    try {
+      await api('POST', '/api/update/install');
+    } catch (err) {
+      installing = false;
+      btn.disabled = false;
+      btn.textContent = 'Cập nhật ngay';
+      setMsg(msg, err.message, 'err');
+      return;
+    }
+    btn.textContent = 'Đang khởi động lại…';
+    setMsg(msg, 'Đã tải xong, tool đang khởi động lại…', 'ok');
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000); // never wait on a dead connection
+      try {
+        const res = await fetch('/api/status', { cache: 'no-store', signal: ctrl.signal });
+        const s = await res.json();
+        clearTimeout(timer);
+        if (s.startedAt && s.startedAt !== startedAt) {
+          installing = false;
+          updateKey = '';
+          toast(`Đã cập nhật lên ${s.version}.`);
+          render(s, true);
+          return;
+        }
+      } catch { /* restarting */ }
+    }
+    installing = false;
+    setMsg(msg, 'Tool chưa tự mở lại. Hãy mở lại NotiYouTube.exe.', 'err');
   }
 
   function renderBanners(s, offline) {
@@ -757,6 +837,17 @@
       settingsDirty = false;
       setMsg(msg, 'Đã lưu cài đặt.', 'ok');
       render(data.status, true);
+    } catch (err) { setMsg(msg, err.message, 'err'); }
+  });
+
+  $('#checkUpdateBtn').addEventListener('click', async () => {
+    const msg = $('#updMsg');
+    try {
+      const data = await busy($('#checkUpdateBtn'), 'Đang kiểm tra…', () => api('POST', '/api/update/check'));
+      updateKey = '';
+      render(data.status, true);
+      const u = data.status.update;
+      setMsg(msg, u.available ? `Có bản mới ${u.latest.version}: xem thông báo ở đầu trang.` : 'Bạn đang dùng bản mới nhất.', 'ok');
     } catch (err) { setMsg(msg, err.message, 'err'); }
   });
 

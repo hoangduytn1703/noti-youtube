@@ -123,6 +123,66 @@ pub fn message_box(title: &str, text: &str) {
     unsafe { MessageBoxW(null_mut(), m.as_ptr(), t.as_ptr(), MB_OK | MB_ICONWARNING) };
 }
 
+/// Start a program WITHOUT handle inheritance. std::process::Command always lets the child
+/// inherit inheritable handles, and tiny_http's cloned connection sockets are inheritable:
+/// the restarted app would then keep the old browser connections open and the UI would hang.
+pub fn spawn_detached(exe: &std::path::Path, args: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW};
+    let app: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut command_line = wide(&format!("\"{}\" {args}", exe.display())); // must be writable
+    // SAFETY: zeroed STARTUPINFOW/PROCESS_INFORMATION are valid inputs; strings are null-terminated.
+    unsafe {
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        let ok = CreateProcessW(
+            app.as_ptr(),
+            command_line.as_mut_ptr(),
+            null(),
+            null(),
+            0, // bInheritHandles = FALSE
+            0,
+            null(),
+            null(),
+            &si,
+            &mut pi,
+        );
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    Ok(())
+}
+
+static MAIN_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Remember the thread that runs the message loop (the tray lives there).
+pub fn set_main_thread() {
+    // SAFETY: plain query of the calling thread id.
+    let id = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    MAIN_THREAD.store(id, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Ask the message loop to end; main() then saves, removes the tray icon and exits.
+pub fn request_quit() {
+    let id = MAIN_THREAD.load(std::sync::atomic::Ordering::SeqCst);
+    if id == 0 {
+        std::process::exit(0);
+    }
+    // SAFETY: posting WM_QUIT to a thread id is harmless if the thread is gone.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+            id,
+            windows_sys::Win32::UI::WindowsAndMessaging::WM_QUIT,
+            0,
+            0,
+        )
+    };
+}
+
 pub fn local_time_string() -> String {
     // SAFETY: GetLocalTime only writes the struct.
     let t = unsafe {
@@ -136,6 +196,28 @@ pub fn local_time_string() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// After an update the new process is started while browser connections are still open.
+    /// If it inherited those sockets, they would never close and the UI would hang.
+    #[test]
+    fn spawned_process_does_not_keep_our_sockets_open() {
+        use std::io::Read;
+        use std::net::{TcpListener, TcpStream};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server_side, _) = listener.accept().unwrap();
+        let server_clone = server_side.try_clone().unwrap(); // tiny_http keeps a cloned read/write pair
+        // A child that lives about 3 seconds.
+        let cmd = std::path::Path::new(r"C:\Windows\System32\cmd.exe");
+        spawn_detached(cmd, "/c ping -n 4 127.0.0.1 >nul").unwrap();
+        drop(server_clone);
+        drop(server_side);
+        drop(listener);
+        client.set_read_timeout(Some(std::time::Duration::from_millis(1500))).unwrap();
+        let mut buf = [0u8; 1];
+        let read = client.read(&mut buf);
+        assert!(matches!(read, Ok(0)), "our side closed, so the client must see EOF at once; got {read:?}");
+    }
 
     #[test]
     fn dpapi_round_trip() {

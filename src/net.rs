@@ -11,6 +11,7 @@ const ZALO_API: &str = "https://bot-api.zaloplatforms.com";
 pub struct Net {
     youtube: Agent,
     zalo: Agent,
+    github: Agent,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -41,7 +42,7 @@ fn short_error(err: &ureq::Error) -> String {
 
 impl Net {
     pub fn new() -> Self {
-        Self { youtube: agent(25), zalo: agent(45) }
+        Self { youtube: agent(25), zalo: agent(45), github: agent(180) }
     }
 
     /// GET a YouTube page or feed as text.
@@ -61,6 +62,43 @@ impl Net {
             .limit(15 * 1024 * 1024)
             .read_to_string()
             .map_err(|e| format!("Không đọc được dữ liệu YouTube: {}", short_error(&e)))
+    }
+
+    /// GET JSON from the GitHub API (releases).
+    pub fn fetch_github_json(&self, url: &str) -> Result<Value, String> {
+        let mut res = self
+            .github
+            .get(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .call()
+            .map_err(|e| format!("Không kết nối được GitHub: {}", short_error(&e)))?;
+        match res.status().as_u16() {
+            200 => {}
+            404 => return Err("Chưa có bản phát hành nào trên GitHub.".into()),
+            403 | 429 => return Err("GitHub đang giới hạn số lần hỏi, thử lại sau ít phút.".into()),
+            s => return Err(format!("GitHub trả lỗi HTTP {s}")),
+        }
+        let text = res.body_mut().read_to_string().map_err(|e| format!("Không đọc được dữ liệu GitHub: {}", short_error(&e)))?;
+        serde_json::from_str(&text).map_err(|_| "Dữ liệu GitHub không hợp lệ.".to_string())
+    }
+
+    /// Download a release file (follows GitHub's redirect to its file host).
+    pub fn fetch_bytes(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let mut res = self
+            .github
+            .get(url)
+            .call()
+            .map_err(|e| format!("Không tải được bản mới: {}", short_error(&e)))?;
+        let status = res.status().as_u16();
+        if status != 200 {
+            return Err(format!("Tải bản mới bị lỗi HTTP {status}"));
+        }
+        res.body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|e| format!("Tải bản mới bị gián đoạn: {}", short_error(&e)))
     }
 
     /// Call a Zalo Bot API method. Error texts never contain the token or the request URL.
