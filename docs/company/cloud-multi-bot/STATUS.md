@@ -28,7 +28,7 @@ Task (director, 22/12/2026): (1) add many channels at once, (2) multiple Zalo bo
 
 ## After v1.0.0 (22/12)
 - 1.0.1: feed URL cache-busting (YouTube served stale RSS). Not released separately.
-- 1.1.0: in-app self-update from GitHub Releases (+ `spawn_detached` fix for inherited sockets). 24 tests; e2e update test against a fake release server (bad SHA refused, good SHA swaps + restarts, `.old.exe` removed). The director's instance runs 1.1.0. **Not committed / released yet** (waiting for the director).
+- 1.1.0: in-app self-update from GitHub Releases (+ `spawn_detached` fix for inherited sockets). 24 tests; e2e update test against a fake release server (bad SHA refused, good SHA swaps + restarts, `.old.exe` removed). The director's instance runs 1.1.0. Released 22/12: https://github.com/hoangduytn1703/noti-youtube/releases/tag/v1.1.0 (zip + NotiYouTube.exe + .sha256; the anonymous GitHub API caches "latest" for 60 s). The first real self-update can only be exercised by a release after 1.1.0.
 
 ## Possible next steps (not requested)
 - Independent code/security review of `src/` (skipped by the director).
