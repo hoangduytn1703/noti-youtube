@@ -398,7 +398,17 @@
   }
 
   // ---------- render ----------
+  // The page is part of the tool: when the tool was updated while this tab stayed open (from here,
+  // from another tab, or by replacing the exe), the old page must not keep running.
+  let loadedVersion = null;
   function render(s, force = false) {
+    if (loadedVersion === null) {
+      loadedVersion = s.version;
+    } else if (s.version !== loadedVersion) {
+      try { sessionStorage.setItem('notiyt.updated', s.version); } catch { /* private mode */ }
+      location.reload();
+      return;
+    }
     status = s;
     if (force) { keys.channels = keys.bots = keys.history = ''; }
     renderRun(s);
@@ -478,8 +488,8 @@
         if (s.startedAt && s.startedAt !== startedAt) {
           installing = false;
           updateKey = '';
-          toast(`Đã cập nhật lên ${s.version}.`);
-          render(s, true);
+          render(s, true); // a new version reloads the page (see render)
+          if (s.version === loadedVersion) toast(`Đã khởi động lại ${s.version}.`);
           return;
         }
       } catch { /* restarting */ }
@@ -945,6 +955,10 @@
     } catch (err) { setMsg(msg, err.message, 'err'); }
   });
 
+  try {
+    const updatedTo = sessionStorage.getItem('notiyt.updated');
+    if (updatedTo) { sessionStorage.removeItem('notiyt.updated'); toast(`Đã cập nhật lên ${updatedTo}.`); }
+  } catch { /* private mode */ }
   refresh();
   setInterval(refresh, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

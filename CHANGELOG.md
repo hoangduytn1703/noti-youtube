@@ -3,6 +3,11 @@
 Mỗi bản một mục `## <phiên bản>`. Mục của bản đang phát hành được đưa nguyên văn vào trang phát hành trên GitHub
 và hiện trong tool ở "Có bản mới → Có gì mới", nên viết cho người dùng đọc: ngắn, tiếng Việt, không thuật ngữ.
 
+## 1.1.2
+
+**Sửa lỗi:**
+- **Cập nhật xong trang tự tải lại:** trước đây bấm "Cập nhật ngay" xong, trang đang mở vẫn hiện giao diện của bản cũ cho tới khi bấm F5, nên trông như chưa cập nhật. Giờ trang tự tải lại và báo "Đã cập nhật lên…".
+
 ## 1.1.1
 
 **Sửa lỗi:**

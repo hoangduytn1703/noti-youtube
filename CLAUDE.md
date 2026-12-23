@@ -39,6 +39,7 @@ Process docs: `docs/company/cloud-multi-bot/` (the cloud/Vercel plan was dropped
 - MinGW always links its own `default-manifest.o`; do not add another manifest in `build.rs` (".rsrc merge failure"). DPI awareness is set at runtime (`SetProcessDpiAwarenessContext`).
 - Zalo `getUpdates` (the "Lấy chat ID" button) steals updates from any other program long-polling the same bot (the director's bot is shared with `flow-AI/video-autopilot`).
 - The exe is unsigned: SmartScreen warns on first run.
+- The page is embedded in the exe, so an open tab keeps running the OLD page after an update. Up to 1.1.1 the update flow only re-rendered the status (a friend updated to 1.1.1 and still saw the 1.1.0 bot panel, 23/12). From 1.1.2 `render()` reloads the page whenever `status.version` differs from the version the page first saw. A page from 1.1.1 or older still needs one manual F5 after updating.
 
 ## Releasing (the director's rule, 23/12)
 When the director says **"push"** for this repo it means the whole thing, like DFlow: commit, push `main`, and publish a new version that every install picks up with its "Cập nhật ngay" button. Steps:
