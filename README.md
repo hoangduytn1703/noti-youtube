@@ -11,14 +11,14 @@ Tool Windows nhỏ: khi kênh YouTube bạn theo dõi đăng video mới, bot Za
 
 1. Tải file `NotiYouTube-<phiên bản>-windows-x64.zip` ở trang [Releases](https://github.com/hoangduytn1703/noti-youtube/releases/latest), giải nén.
 2. Nháy đúp `NotiYouTube.exe`. Lần đầu Windows có thể cảnh báo vì file chưa ký số: bấm *More info* → *Run anyway*.
-3. Làm theo [`packaging/HUONG-DAN.txt`](packaging/HUONG-DAN.txt) (có sẵn trong file zip): tạo bot Zalo, thêm bot, lấy chat ID, thêm kênh, bật tự chạy.
+3. Làm theo [`packaging/HUONG-DAN.txt`](packaging/HUONG-DAN.txt) (có sẵn trong file zip): tạo bot Zalo, thêm bot, nhắn "hi" cho bot để kết nối, thêm kênh, bật tự chạy.
 
 ## Build
 
-Cần Rust (toolchain `stable-x86_64-pc-windows-gnu` + MinGW có `windres`, hoặc toolchain MSVC).
+Cần Rust (toolchain `stable-x86_64-pc-windows-gnu` + MinGW có `windres`, hoặc toolchain MSVC). Trên Linux: `cd dev/linux && cargo test` / `cargo run` chạy được phần lõi (không có icon khay).
 
 ```powershell
-cargo test                      # 24 test
+cargo test                      # 28 test
 cargo build --release           # target\release\NotiYouTube.exe
 powershell -ExecutionPolicy Bypass -File packaging\package.ps1   # dist\NotiYouTube-<version>-windows-x64.zip
 ```
@@ -43,7 +43,10 @@ Từ bản 1.1.0, tool tự hỏi GitHub có bản mới không (20 giây sau kh
 
 ## Phát hành bản mới
 
-1. Tăng `version` trong `Cargo.toml`.
-2. `powershell -ExecutionPolicy Bypass -File packaging\package.ps1`: tạo `dist\release\` gồm `NotiYouTube.exe`, `NotiYouTube.exe.sha256` và file zip.
-3. Tạo release GitHub với tag `vX.Y.Z` và đính kèm **cả 3 file** (thiếu `NotiYouTube.exe` hoặc `.sha256` thì tool không tự cập nhật được):
-   `gh release create vX.Y.Z dist\release\* --title "Noti YouTube X.Y.Z" --notes "..."`
+GitHub tự build, không cần máy Windows (`.github/workflows/release.yml`):
+
+1. Tăng `version` trong `Cargo.toml` (và `Cargo.lock`, `dev/linux/Cargo.toml`), thêm mục `## X.Y.Z` vào [`CHANGELOG.md`](CHANGELOG.md): mục này thành ghi chú "Có gì mới" hiện trong tool.
+2. Commit, `git push origin main`, rồi `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. GitHub chạy test, build, mở thử file exe vừa build, rồi tạo bản phát hành kèm `NotiYouTube.exe`, `NotiYouTube.exe.sha256` và file zip (khoảng 10 phút). Xong là mọi máy đã cài thấy "Có bản mới" và bấm **Cập nhật ngay**.
+
+Build tay trên Windows vẫn được: `packaging\package.ps1` rồi `gh release create vX.Y.Z dist\release\* ...` (phải đủ cả 3 file).

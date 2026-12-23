@@ -144,6 +144,14 @@
   .bot-edit input, .bot-edit textarea { background: var(--surface); }
   .found { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
   .found li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .connect { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--primary); display: grid; gap: 8px; font-size: 14px; }
+  .connect-title { margin: 0; font-weight: 650; }
+  .connect ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+  .connect .msg { margin: 0; }
+  .connect .wait { display: flex; gap: 8px; align-items: center; margin: 0; font-weight: 600; }
+  .connect .wait::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--primary); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .connect .wait::before { animation: none; } }
 
   .add-bot { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
   .add-bot summary { cursor: pointer; font-weight: 600; color: var(--primary); list-style: none; }
@@ -248,7 +256,7 @@
             </div>
           </div>
           <div class="field">
-            <label for="newBotChats">Người nhận (chat ID) <span class="hint">(tuỳ chọn, thêm sau cũng được)</span></label>
+            <label for="newBotChats">Người nhận (chat ID) <span class="hint">(cứ để trống: tool tự lấy ở bước sau)</span></label>
             <textarea id="newBotChats" class="mono" rows="2" spellcheck="false" placeholder="Mỗi dòng một chat ID"></textarea>
           </div>
           <p class="hint" style="margin:0">Chưa có bot? Trong app Zalo tìm OA <b>Zalo Bot Manager</b> → <b>Tạo bot</b> (tên phải bắt đầu bằng "Bot") → Zalo nhắn token cho bạn.</p>
@@ -297,7 +305,8 @@
   let settingsDirty = false;
   const keys = { channels: '', bots: '', history: '' };
   const openEditors = new Set();   // bot ids whose edit panel is open
-  const pendingFocusEditor = { id: null };
+  const connects = new Map();      // bot id -> { phase: 'waiting' | 'pick' | 'saving' | 'idle', text, kind, chats }
+  const CONNECT_ROUNDS = 9;        // 9 long polls of ~20 s: about three minutes, then the user has to ask again
 
   // ---------- helpers ----------
   function el(tag, attrs = {}, ...children) {
@@ -495,9 +504,9 @@
     } else {
       const noChats = s.bots.filter((b) => !b.chatIds.length);
       if (noChats.length) {
-        box.append(el('div', { class: 'banner' }, el('strong', {}, 'Bot chưa có người nhận'),
-          `${noChats.map((b) => b.name).join(', ')} chưa có chat ID nên chưa gửi được. `,
-          el('button', { class: 'btn link', type: 'button', onclick: goBots }, 'Thêm người nhận')));
+        box.append(el('div', { class: 'banner' }, el('strong', {}, 'Bot chưa kết nối Zalo'),
+          `${noChats.map((b) => b.name).join(', ')} chưa kết nối với Zalo của bạn nên chưa gửi được. `,
+          el('button', { class: 'btn link', type: 'button', onclick: goBots }, 'Kết nối ngay')));
       }
     }
   }
@@ -607,11 +616,6 @@
     } else {
       list.replaceChildren(...s.bots.map(botRow));
     }
-    if (pendingFocusEditor.id) {
-      const input = list.querySelector(`[data-bot="${pendingFocusEditor.id}"] .find-btn`);
-      if (input) input.focus();
-      pendingFocusEditor.id = null;
-    }
   }
 
   function botRow(b) {
@@ -646,9 +650,96 @@
         el('div', { class: 'actions' }, testBtn, editBtn, delBtn)),
       b.chatIds.length
         ? el('p', { class: 'bot-recipients' }, 'Người nhận: ', el('span', { class: 'chips' }, b.chatIds.map((id) => el('span', { class: 'chip' }, id))))
-        : el('p', { class: 'bot-recipients warn' }, 'Chưa có người nhận: bấm "Sửa" rồi "Lấy chat ID".'),
+        : connectPanel(b),
       msg,
       editing ? botEditor(b) : null);
+  }
+
+  // ---------- connecting a bot to the user's Zalo ----------
+  // The bot never answers on its own: the page waits for the user's message, saves who sent it
+  // as the recipient and sends the test message, which is the "reply" people expect to see.
+  function connectPanel(b) {
+    const box = el('div', { class: 'connect', 'data-connect': b.id });
+    paintConnect(b, box);
+    return box;
+  }
+
+  function paintConnect(b, box) {
+    box = box || $('#botList').querySelector(`[data-connect="${b.id}"]`);
+    if (!box) return;
+    const st = connects.get(b.id) || { phase: 'idle' };
+    const hadFocus = box.contains(document.activeElement);
+    const start = (label, primary) => el('button', { class: `btn small${primary ? ' primary' : ''}`, type: 'button', onclick: () => connectBot(b) }, label);
+    const parts = [
+      el('p', { class: 'connect-title' }, 'Còn 1 bước: kết nối bot này với Zalo của bạn'),
+      el('ol', {},
+        el('li', {}, 'Mở Zalo, vào khung chat với bot ', el('b', {}, b.name), ' rồi nhắn một tin bất kỳ, ví dụ ', el('b', {}, 'hi'), '.'),
+        el('li', {}, 'Quay lại trang này. Tool tự nhận ra tin nhắn và bot sẽ nhắn lại cho bạn trong Zalo.')),
+      el('p', { class: 'hint', style: 'margin:0' }, 'Bot không tự trả lời khi tool chưa nhận tin, nên nhắn xong thấy bot im lặng là bình thường.'),
+    ];
+    if (st.phase === 'waiting') {
+      parts.push(el('p', { class: 'wait', role: 'status' }, 'Đang chờ tin nhắn của bạn trong Zalo…'));
+    } else if (st.phase === 'saving') {
+      parts.push(el('p', { class: 'wait', role: 'status' }, 'Đã thấy tin nhắn, đang kết nối…'));
+    } else if (st.phase === 'pick') {
+      parts.push(el('p', { class: 'msg ok', role: 'status' }, 'Thấy tin nhắn từ nhiều nơi. Chọn nơi nhận thông báo:'));
+      parts.push(el('ul', { class: 'found' }, st.chats.map((c) =>
+        el('li', {}, el('b', {}, c.name), chatKind(c),
+          el('button', { class: 'btn small primary', type: 'button', onclick: () => finishConnect(b, [c]) }, 'Chọn')))));
+      parts.push(el('div', { class: 'actions-row' },
+        el('button', { class: 'btn small', type: 'button', onclick: () => finishConnect(b, st.chats) }, 'Chọn tất cả')));
+    } else {
+      if (st.text) parts.push(el('p', { class: `msg ${st.kind || ''}`, role: 'status' }, st.text));
+      parts.push(el('div', { class: 'actions-row' }, start(st.text ? 'Tôi đã nhắn, chờ tiếp' : 'Tôi đã nhắn cho bot, kết nối', true)));
+    }
+    box.replaceChildren(...parts);
+    if (hadFocus) { const btn = box.querySelector('button'); if (btn) btn.focus(); }
+  }
+
+  function chatKind(c) {
+    return c.chatType ? ` (${c.chatType === 'PRIVATE' ? 'chat riêng' : 'nhóm'})` : '';
+  }
+
+  function setConnect(b, state) {
+    connects.set(b.id, state);
+    paintConnect(b);
+  }
+
+  async function connectBot(b) {
+    const cur = connects.get(b.id);
+    if (cur && (cur.phase === 'waiting' || cur.phase === 'saving')) return;
+    setConnect(b, { phase: 'waiting' });
+    try {
+      for (let round = 0; round < CONNECT_ROUNDS; round++) {
+        const data = await api('POST', `/api/bots/${b.id}/updates`);
+        const live = status && status.bots.find((x) => x.id === b.id);
+        if (!live || live.chatIds.length) { connects.delete(b.id); return; } // removed, or connected by hand meanwhile
+        if (data.chats.length === 1) return await finishConnect(b, data.chats);
+        if (data.chats.length > 1) { setConnect(b, { phase: 'pick', chats: data.chats }); return; }
+      }
+      setConnect(b, { phase: 'idle', kind: 'err',
+        text: `Chưa thấy tin nhắn nào. Kiểm tra lại: bạn nhắn đúng bot "${b.name}" chưa (đúng bot có token đã dán)? Nhắn thêm một tin rồi bấm nút dưới.` });
+    } catch (err) {
+      setConnect(b, { phase: 'idle', kind: 'err', text: err.message });
+    }
+  }
+
+  async function finishConnect(b, chats) {
+    setConnect(b, { phase: 'saving' });
+    try {
+      const data = await api('PATCH', `/api/bots/${b.id}`, { chatIds: chats.map((c) => c.chatId) });
+      connects.delete(b.id);
+      const who = chats.map((c) => c.name).join(', ');
+      let sent = false;
+      try {
+        const test = await api('POST', `/api/bots/${b.id}/test`);
+        sent = test.results.some((r) => r.ok);
+      } catch { /* saved; the test message is only a courtesy */ }
+      toast(sent ? `Đã kết nối với ${who}. Bot vừa nhắn cho bạn trong Zalo.` : `Đã kết nối với ${who}. Bấm "Gửi tin thử" để kiểm tra.`);
+      render(data.status, true);
+    } catch (err) {
+      setConnect(b, { phase: 'idle', kind: 'err', text: err.message });
+    }
   }
 
   function botEditor(b) {
@@ -665,7 +756,7 @@
       found.replaceChildren();
       try {
         const data = await busy(findBtn, 'Đang chờ…', () => api('POST', `/api/bots/${b.id}/updates`));
-        if (!data.chats.length) { setMsg(msg, 'Chưa thấy tin nhắn nào. Nhắn cho bot rồi bấm "Lấy chat ID" lại.', 'err'); return; }
+        if (!data.chats.length) { setMsg(msg, 'Chưa thấy tin nhắn nào. Nhắn cho bot trong Zalo rồi bấm nút "Lấy chat ID" ở đây lần nữa.', 'err'); return; }
         setMsg(msg, 'Thấy tin nhắn từ:', 'ok');
         found.replaceChildren(...data.chats.map((c) => {
           const add = el('button', { class: 'btn small', type: 'button' }, 'Thêm vào người nhận');
@@ -686,7 +777,7 @@
         el('div', { class: 'field' }, el('label', { for: tokenInput.id }, 'Đổi token'), tokenInput)),
       el('div', { class: 'field' }, el('label', { for: chatsInput.id }, 'Người nhận (chat ID)'), chatsInput),
       el('div', {},
-        el('div', { class: 'actions-row' }, findBtn, el('span', { class: 'hint', style: 'margin:0' }, 'Nhắn một tin cho bot trong Zalo rồi bấm, để lấy chat ID của bạn.')),
+        el('div', { class: 'actions-row' }, findBtn, el('span', { class: 'hint', style: 'margin:0' }, 'Thêm người hoặc nhóm khác: người đó nhắn một tin cho bot trong Zalo (trong nhóm thì gõ @ chọn tên bot), rồi bạn bấm nút này.')),
         found),
       el('div', { class: 'actions-row' }, saveBtn,
         el('button', { class: 'btn small', type: 'button', onclick: () => { openEditors.delete(b.id); keys.bots = ''; renderBots(status); } }, 'Huỷ')),
@@ -799,13 +890,16 @@
       $('#addBot').open = false;
       const bot = data.status.bots.find((b) => b.id === data.id);
       if (bot && !bot.chatIds.length) {
-        openEditors.add(bot.id); // next step: get a chat id
-        pendingFocusEditor.id = bot.id;
-        toast(`Đã thêm "${bot.name}". Giờ nhắn 1 tin cho bot trong Zalo rồi bấm "Lấy chat ID".`);
+        toast(`Đã thêm "${bot.name}". Giờ mở Zalo, nhắn "hi" cho bot.`);
       } else {
         toast(`Đã thêm "${bot ? bot.name : 'bot'}".`);
       }
       render(data.status, true);
+      if (bot && !bot.chatIds.length) {
+        connectBot(bot); // next step runs by itself: wait for the user's message
+        const panel = $('#botList').querySelector(`[data-connect="${bot.id}"]`);
+        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     } catch (err) { setMsg(msg, err.message, 'err'); }
   });
 

@@ -1,0 +1,20 @@
+# Noti YouTube: có gì mới
+
+Mỗi bản một mục `## <phiên bản>`. Mục của bản đang phát hành được đưa nguyên văn vào trang phát hành trên GitHub
+và hiện trong tool ở "Có bản mới → Có gì mới", nên viết cho người dùng đọc: ngắn, tiếng Việt, không thuật ngữ.
+
+## 1.1.1
+
+**Sửa lỗi:**
+- **Hết lỗi "YouTube trả lỗi HTTP 503":** máy chủ của YouTube có những ngày từ chối phần lớn lượt hỏi, làm kênh nào cũng báo đỏ, video mới bị báo trễ và không thêm được kênh. Giờ tool tự thử lại, vẫn không được thì đọc danh sách video của kênh theo đường khác, nên vẫn báo và vẫn thêm kênh bình thường.
+- **Kết nối bot Zalo dễ hơn:** thêm bot xong chỉ cần mở Zalo nhắn "hi" cho bot. Tool tự nhận ra tin nhắn, tự lưu bạn làm người nhận và bot nhắn lại "đã kết nối". Không cần bấm "Lấy chat ID" nữa (đó là nút trên trang tool, không phải câu để gõ vào Zalo).
+
+## 1.1.0
+
+**Mới:**
+- **Tự cập nhật:** khi có bản mới, đầu trang hiện "Có bản mới…" → bấm **Cập nhật ngay**. Tool tự tải, kiểm tra mã SHA256, tự khởi động lại; bot, kênh, cài đặt giữ nguyên.
+- **Báo nhanh hơn:** sửa lỗi YouTube trả danh sách video cũ, làm video mới có lúc bị báo trễ hơn 10 phút.
+
+## 1.0.0
+
+Bản đầu tiên: theo dõi kênh YouTube, có video mới thì bot Zalo nhắn kèm link.

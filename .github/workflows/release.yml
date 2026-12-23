@@ -1,0 +1,108 @@
+# Push a tag vX.Y.Z (equal to the version in Cargo.toml) -> test, build and publish that release.
+# The app updates itself from the latest release, so a published release reaches every install.
+# "Run workflow" by hand builds and tests the same way but publishes nothing (the exe is kept as an artifact).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version (the tag must match Cargo.toml and have release notes)
+        id: v
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+          }
+          if (-not (Select-String -Path CHANGELOG.md -Pattern "^## $([regex]::Escape($version))\s*$" -Quiet)) {
+            throw "CHANGELOG.md has no '## $version' section (it becomes the release notes shown in the app)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Rust (GNU toolchain, as on the dev machine)
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --no-self-update
+          rustup default stable-x86_64-pc-windows-gnu
+          cargo --version
+          gcc --version
+          windres --version
+
+      - name: Test, build, package
+        run: |
+          powershell -ExecutionPolicy Bypass -File packaging\package.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'package.ps1 failed' }
+          Get-ChildItem dist\release
+
+      - name: Start the packaged exe and ask it its version
+        run: |
+          $env:NOTIYT_PORT = '4791'
+          $env:NOTIYT_DATA_DIR = Join-Path $env:RUNNER_TEMP 'notiyt-data'
+          $p = Start-Process -FilePath dist\release\NotiYouTube.exe -ArgumentList '--background' -PassThru
+          $seen = ''
+          for ($i = 0; $i -lt 40 -and -not $seen; $i++) {
+            Start-Sleep -Milliseconds 500
+            try { $seen = (Invoke-RestMethod 'http://localhost:4791/api/status' -TimeoutSec 3).version } catch {}
+          }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Get-Content (Join-Path $env:NOTIYT_DATA_DIR 'app.log') -ErrorAction SilentlyContinue
+          if ($seen -ne '${{ steps.v.outputs.version }}') { throw "The packaged exe answered version '$seen'" }
+
+      - name: Release notes (the CHANGELOG.md section of this version)
+        run: |
+          $version = '${{ steps.v.outputs.version }}'
+          $lines = Get-Content CHANGELOG.md -Encoding UTF8
+          $section = @()
+          $inside = $false
+          foreach ($line in $lines) {
+            if ($line -match '^## ') {
+              if ($inside) { break }
+              $inside = ($line.Trim() -eq "## $version")
+              continue
+            }
+            if ($inside) { $section += $line }
+          }
+          $body = ($section -join "`n").Trim()
+          if (-not $body) { throw "The '## $version' section of CHANGELOG.md is empty" }
+          $hash = (Get-Content dist\release\NotiYouTube.exe.sha256 -Raw).Split(' ')[0]
+          $notes = @(
+            $body, '',
+            '**Đang dùng bản cũ (từ 1.1.0):** mở trang tool, bấm **Cập nhật ngay** ở đầu trang (hoặc Cài đặt → **Kiểm tra bản mới**). Bot, kênh, cài đặt giữ nguyên.',
+            "**Tải lần đầu:** tải ``NotiYouTube-$version-windows-x64.zip`` ở dưới, giải nén vào một thư mục cố định (vd Documents\NotiYouTube), mở ``NotiYouTube.exe``. Lần đầu Windows có thể cảnh báo (file chưa ký số): **More info** → **Run anyway**.",
+            '',
+            '`NotiYouTube.exe` và `NotiYouTube.exe.sha256` là file để tool tự cập nhật, không cần tải riêng.',
+            '',
+            "SHA256 ``NotiYouTube.exe``: ``$hash``"
+          ) -join "`n"
+          [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'notes.md'), $notes, (New-Object Text.UTF8Encoding $false))
+          $notes
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist\release -File | ForEach-Object { $_.FullName }
+          gh release create $env:GITHUB_REF_NAME @files --verify-tag --title "Noti YouTube ${{ steps.v.outputs.version }}" --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md')
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+
+      - name: Keep the build (manual runs only)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotiYouTube-${{ steps.v.outputs.version }}
+          path: dist/release/
+          retention-days: 3

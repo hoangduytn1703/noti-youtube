@@ -1,9 +1,13 @@
 //! Pure helpers: YouTube feed parsing, channel input parsing, message text, diffing.
 
 use regex::Regex;
+use serde_json::Value;
 use std::sync::LazyLock;
 
 pub const SEEN_PER_CHANNEL: usize = 100; // the feed lists only the latest 15
+pub const FEED_SIZE: usize = 15;
+/// How far down the uploads list a known video is looked for (see `new_uploads`).
+pub const UPLOADS_WINDOW: usize = 30;
 pub const ZALO_TEXT_LIMIT: usize = 2000;
 
 static CHANNEL_ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^UC[A-Za-z0-9_-]{22}$").unwrap());
@@ -25,6 +29,7 @@ static TITLE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<title>([^<]*)<
 static VIDEO_ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<yt:videoId>([^<]+)</yt:videoId>").unwrap());
 static LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<link rel="alternate" href="([^"]+)""#).unwrap());
 static PUBLISHED_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<published>([^<]+)</published>").unwrap());
+static VIDEO_ID_SHAPE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{11}$").unwrap());
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChannelSpec {
@@ -181,6 +186,109 @@ pub fn parse_feed(xml: &str) -> Feed {
     Feed { channel_name: pick(head, &TITLE_RE), videos }
 }
 
+// ---------- the uploads playlist: what the check falls back to when the RSS server is down ----------
+
+/// The playlist of everything a channel uploaded, newest first: "UU" + the channel id without "UC".
+pub fn uploads_playlist(channel_id: &str) -> String {
+    format!("UU{}", channel_id.strip_prefix("UC").unwrap_or(channel_id))
+}
+
+/// The same list with Shorts only.
+pub fn shorts_playlist(channel_id: &str) -> String {
+    format!("UUSH{}", channel_id.strip_prefix("UC").unwrap_or(channel_id))
+}
+
+/// Collect every value stored under `key`, in document order for lists. Does not look inside a match.
+fn collect<'a>(value: &'a Value, key: &str, found: &mut Vec<&'a Value>) {
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map {
+                if k == key {
+                    found.push(v);
+                } else {
+                    collect(v, key, found);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| collect(v, key, found)),
+        _ => {}
+    }
+}
+
+/// Read the uploads playlist as YouTube's page API returns it (asked in English: the playlist is
+/// titled "Uploads from <channel>"). No publish time and no Short mark in this list.
+pub fn parse_uploads(data: &Value) -> Feed {
+    let mut items = Vec::new();
+    collect(data, "lockupViewModel", &mut items);
+    let mut videos: Vec<Video> = Vec::new();
+    for item in items {
+        let kind = item.get("contentType").and_then(Value::as_str);
+        if !matches!(kind, None | Some("LOCKUP_CONTENT_TYPE_VIDEO")) {
+            continue;
+        }
+        let Some(id) = item.get("contentId").and_then(Value::as_str) else { continue };
+        if !VIDEO_ID_SHAPE_RE.is_match(id) || videos.iter().any(|v| v.id == id) {
+            continue;
+        }
+        let title = item
+            .pointer("/metadata/lockupMetadataViewModel/title/content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        videos.push(Video {
+            id: id.to_string(),
+            title,
+            url: format!("https://www.youtube.com/watch?v={id}"),
+            published: String::new(),
+            is_short: false,
+        });
+    }
+    let channel_name = data
+        .pointer("/metadata/playlistMetadataRenderer/title")
+        .and_then(Value::as_str)
+        .and_then(|t| t.strip_prefix("Uploads from "))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Feed { channel_name, videos }
+}
+
+/// Video ids in a channel's Shorts playlist.
+pub fn parse_shorts_ids(data: &Value) -> Vec<String> {
+    let mut items = Vec::new();
+    collect(data, "shortsLockupViewModel", &mut items);
+    items
+        .iter()
+        .filter_map(|item| item.pointer("/onTap/innertubeCommand/reelWatchEndpoint/videoId").and_then(Value::as_str))
+        .filter(|id| VIDEO_ID_SHAPE_RE.is_match(id))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Which entries of the uploads list are new. The list is much longer than the RSS feed (100 videos
+/// against 15), so "not remembered" does not mean new: new is what stands before the first video we
+/// know. With no known video near the top there is no telling, so nothing is new (the RSS feed will
+/// say, once it is back). A channel that had no video when it was added has an empty `seen`.
+pub fn new_uploads(seen: &[String], videos: &[Video]) -> Vec<Video> {
+    if seen.is_empty() {
+        return videos.iter().take(FEED_SIZE).cloned().collect();
+    }
+    let window = &videos[..videos.len().min(UPLOADS_WINDOW)];
+    match window.iter().position(|v| seen.contains(&v.id)) {
+        Some(first_known) => window[..first_known.min(FEED_SIZE)].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// Mark the videos that are Shorts, with the link the RSS feed would give.
+pub fn mark_shorts(videos: &mut [Video], shorts: &[String]) {
+    for v in videos.iter_mut().filter(|v| shorts.contains(&v.id)) {
+        v.is_short = true;
+        v.url = format!("https://www.youtube.com/shorts/{}", v.id);
+    }
+}
+
 pub fn build_message(channel_name: &str, video: &Video) -> String {
     let name = if channel_name.trim().is_empty() { "Kênh YouTube" } else { channel_name };
     let kind = if video.is_short { "Short" } else { "video" };
@@ -307,6 +415,88 @@ mod tests {
     #[test]
     fn decode_leaves_unknown_entities() {
         assert_eq!(decode_xml("a & b &unknown; &amp;"), "a & b &unknown; &");
+    }
+
+    fn vid(id: &str) -> Video {
+        Video { id: id.into(), title: id.into(), url: format!("https://www.youtube.com/watch?v={id}"), published: String::new(), is_short: false }
+    }
+
+    #[test]
+    fn uploads_list_is_read_newest_first() {
+        let data = serde_json::json!({
+            "metadata": { "playlistMetadataRenderer": { "title": "Uploads from Kênh A & B" } },
+            "contents": { "zz": [
+                { "lockupViewModel": { "contentId": "AAAAAAAAAA1", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                    "metadata": { "lockupMetadataViewModel": { "title": { "content": " Video một " } } } } },
+                { "lockupViewModel": { "contentId": "AAAAAAAAAA2", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                    "metadata": { "lockupMetadataViewModel": { "title": { "content": "Video hai" },
+                        "nested": { "lockupViewModel": { "contentId": "INNER000001" } } } } } },
+                { "lockupViewModel": { "contentId": "PLxxxxxxxxxxxxxxxx", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST" } },
+                { "lockupViewModel": { "contentId": "bad id\"<>", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO" } },
+                { "lockupViewModel": { "contentId": "AAAAAAAAAA1", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO" } },
+                { "lockupViewModel": { "contentId": "AAAAAAAAAA3" } }
+            ] }
+        });
+        let f = parse_uploads(&data);
+        assert_eq!(f.channel_name, "Kênh A & B");
+        assert_eq!(ids(&f.videos), ["AAAAAAAAAA1", "AAAAAAAAAA2", "AAAAAAAAAA3"]);
+        assert_eq!(f.videos[0].title, "Video một");
+        assert_eq!(f.videos[0].url, "https://www.youtube.com/watch?v=AAAAAAAAAA1");
+        assert!(!f.videos[0].is_short && f.videos[0].published.is_empty());
+        // An answer in another shape (an error page, a changed format) gives no video, never a wrong one.
+        let empty = parse_uploads(&serde_json::json!({ "alerts": [{ "alertRenderer": { "type": "ERROR" } }] }));
+        assert!(empty.videos.is_empty() && empty.channel_name.is_empty());
+    }
+
+    #[test]
+    fn playlist_ids_come_from_the_channel_id() {
+        assert_eq!(uploads_playlist("UCvqCiJlwPK10rSYNsA6u2ZA"), "UUvqCiJlwPK10rSYNsA6u2ZA");
+        assert_eq!(shorts_playlist("UCvqCiJlwPK10rSYNsA6u2ZA"), "UUSHvqCiJlwPK10rSYNsA6u2ZA");
+    }
+
+    #[test]
+    fn shorts_are_found_and_marked() {
+        let data = serde_json::json!({ "contents": [
+            { "richItemRenderer": { "content": { "shortsLockupViewModel": {
+                "onTap": { "innertubeCommand": { "reelWatchEndpoint": { "videoId": "SHORT000001" } } } } } } },
+            { "richItemRenderer": { "content": { "shortsLockupViewModel": { "onTap": {} } } } }
+        ] });
+        let shorts = parse_shorts_ids(&data);
+        assert_eq!(shorts, ["SHORT000001"]);
+        let mut videos = vec![vid("LONG0000001"), vid("SHORT000001")];
+        mark_shorts(&mut videos, &shorts);
+        assert!(!videos[0].is_short && videos[1].is_short);
+        assert_eq!(videos[1].url, "https://www.youtube.com/shorts/SHORT000001");
+        assert_eq!(videos[0].url, "https://www.youtube.com/watch?v=LONG0000001");
+    }
+
+    #[test]
+    fn only_uploads_above_a_known_video_are_new() {
+        let list: Vec<Video> = (0..100).map(|i| vid(&format!("V{i:010}"))).collect();
+        let known = |range: std::ops::Range<usize>| -> Vec<String> { range.map(|i| format!("V{i:010}")).collect() };
+
+        // The RSS feed remembered 15 videos; the other 85 of the uploads list are old, not new.
+        assert!(new_uploads(&known(0..15), &list).is_empty());
+        // Two uploads since: only those two, newest first (diff_videos turns them oldest first).
+        assert_eq!(ids(&new_uploads(&known(2..17), &list)), ["V0000000000", "V0000000001"]);
+        // The newest known video was deleted: the next known one still marks the line.
+        assert_eq!(ids(&new_uploads(&known(3..17), &list)), ["V0000000000", "V0000000001", "V0000000002"]);
+        // Many uploads since: never more than the RSS feed would have listed.
+        assert_eq!(new_uploads(&known(20..40), &list).len(), FEED_SIZE);
+        // No known video near the top: no telling, so nothing is sent.
+        assert!(new_uploads(&known(40..60), &list).is_empty());
+        assert!(new_uploads(&["OTHER000001".to_string()], &list).is_empty());
+        // The channel had no video when it was added: whatever is there now is new.
+        assert_eq!(ids(&new_uploads(&[], &list[..2])), ["V0000000000", "V0000000001"]);
+        assert!(new_uploads(&known(0..15), &[]).is_empty());
+
+        // Through the normal diff: sent oldest first, a Short held back by the setting is remembered.
+        let seen = known(2..17);
+        let mut fresh = new_uploads(&seen, &list);
+        mark_shorts(&mut fresh, &["V0000000000".to_string()]);
+        let Diff::Next { to_send, skipped } = diff_videos(Some(&seen), &fresh, true) else { panic!() };
+        assert_eq!(ids(&to_send), ["V0000000001"]);
+        assert_eq!(skipped, ["V0000000000"]);
     }
 
     #[test]

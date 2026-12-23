@@ -1,12 +1,18 @@
 //! Outbound HTTP: YouTube pages/feeds and the Zalo Bot API.
 
+use crate::feed::{self, Feed};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ureq::Agent;
 
 const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const ZALO_API: &str = "https://bot-api.zaloplatforms.com";
+/// The API YouTube's own pages load their lists from.
+const YT_BROWSE: &str = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false";
+const YT_CLIENT_VERSION: &str = "2.20251201.00.00";
+const RSS_TRIES: u32 = 2;
+const RSS_RETRY_PAUSE: Duration = Duration::from_millis(700);
 
 pub struct Net {
     youtube: Agent,
@@ -20,6 +26,27 @@ pub struct ChatInfo {
     pub chat_id: String,
     pub name: String,
     pub chat_type: String,
+}
+
+/// A channel's videos, newest first, and where the list came from.
+pub struct ChannelVideos {
+    pub feed: Feed,
+    /// Read from the uploads playlist because the RSS feed did not answer: a longer list, without
+    /// publish times or Short marks (see `feed::new_uploads`).
+    pub from_uploads: bool,
+}
+
+fn fresh_feed_url(channel_id: &str) -> String {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    feed::feed_url(channel_id, nanos)
+}
+
+fn youtube_status_error(status: u16) -> String {
+    if status >= 500 || status == 429 {
+        format!("YouTube đang lỗi tạm thời (HTTP {status})")
+    } else {
+        format!("YouTube trả lỗi HTTP {status}")
+    }
 }
 
 fn agent(timeout_secs: u64) -> Agent {
@@ -55,13 +82,64 @@ impl Net {
             .map_err(|e| format!("Không tải được YouTube: {}", short_error(&e)))?;
         let status = res.status().as_u16();
         if status != 200 {
-            return Err(format!("YouTube trả lỗi HTTP {status}"));
+            return Err(youtube_status_error(status));
         }
         res.body_mut()
             .with_config()
             .limit(15 * 1024 * 1024)
             .read_to_string()
             .map_err(|e| format!("Không đọc được dữ liệu YouTube: {}", short_error(&e)))
+    }
+
+    /// Read a playlist the way a YouTube page does (about 1.3 MB of JSON for 100 videos, ~50 KB on the wire).
+    fn fetch_playlist(&self, playlist_id: &str) -> Result<Value, String> {
+        let body = json!({
+            "context": { "client": { "clientName": "WEB", "clientVersion": YT_CLIENT_VERSION, "hl": "en", "gl": "US" } },
+            "browseId": format!("VL{playlist_id}"),
+        });
+        let mut res = self
+            .youtube
+            .post(YT_BROWSE)
+            .header("Content-Type", "application/json")
+            .send(body.to_string())
+            .map_err(|e| format!("Không tải được YouTube: {}", short_error(&e)))?;
+        let status = res.status().as_u16();
+        if status != 200 {
+            return Err(youtube_status_error(status));
+        }
+        let text = res
+            .body_mut()
+            .with_config()
+            .limit(15 * 1024 * 1024)
+            .read_to_string()
+            .map_err(|e| format!("Không đọc được dữ liệu YouTube: {}", short_error(&e)))?;
+        serde_json::from_str(&text).map_err(|_| "Dữ liệu YouTube không hợp lệ.".to_string())
+    }
+
+    /// A channel's latest videos. The RSS feed first; YouTube's RSS server has days when it answers
+    /// most requests with HTTP 503 (23/12: about 85 % of them, any channel), so when it fails the
+    /// uploads playlist is read instead. The error returned is the RSS one.
+    pub fn channel_videos(&self, channel_id: &str) -> Result<ChannelVideos, String> {
+        let mut rss_error = String::new();
+        for attempt in 0..RSS_TRIES {
+            if attempt > 0 {
+                std::thread::sleep(RSS_RETRY_PAUSE);
+            }
+            match self.fetch_youtube(&fresh_feed_url(channel_id)) {
+                Ok(xml) => return Ok(ChannelVideos { feed: feed::parse_feed(&xml), from_uploads: false }),
+                Err(e) => rss_error = e,
+            }
+        }
+        match self.fetch_playlist(&feed::uploads_playlist(channel_id)).map(|data| feed::parse_uploads(&data)) {
+            // An empty list may be a changed format: never take it for "this channel has no video".
+            Ok(feed) if !feed.videos.is_empty() => Ok(ChannelVideos { feed, from_uploads: true }),
+            _ => Err(rss_error),
+        }
+    }
+
+    /// Ids of the channel's latest Shorts (the uploads playlist does not say which videos are Shorts).
+    pub fn channel_shorts(&self, channel_id: &str) -> Result<Vec<String>, String> {
+        self.fetch_playlist(&feed::shorts_playlist(channel_id)).map(|data| feed::parse_shorts_ids(&data))
     }
 
     /// GET JSON from the GitHub API (releases).

@@ -16,9 +16,13 @@ NOTI YOUTUBE - Bot Zalo báo khi kênh YouTube có video mới
 
 3. THÊM BOT VÀO TOOL
    - Trên trang tool, mục "Bot Zalo" -> "+ Thêm bot Zalo" -> dán token -> "Thêm bot".
-   - Mở Zalo, nhắn 1 tin bất kỳ (vd "hi") cho bot vừa tạo.
-   - Quay lại trang, ở bot vừa thêm bấm "Lấy chat ID" -> "Thêm vào người nhận" -> "Lưu".
-   - Bấm "Gửi tin thử": Zalo nhận được tin là xong.
+   - Trang hiện khung "Còn 1 bước: kết nối bot này với Zalo của bạn" và tự chờ.
+   - Mở Zalo, nhắn 1 tin bất kỳ (vd "hi") cho bot vừa tạo. Bot im lặng lúc này là bình thường.
+   - Quay lại trang tool (phải để trang mở): tool tự nhận ra tin nhắn, tự lưu bạn làm người nhận,
+     và bot nhắn lại trong Zalo "Noti YouTube đã kết nối". Thấy tin đó là xong.
+   - Nếu trang báo "Chưa thấy tin nhắn nào": nhắn thêm 1 tin cho bot rồi bấm "Tôi đã nhắn, chờ tiếp".
+   - Lưu ý: KHÔNG gõ "Lấy chat ID" vào Zalo. Đó là tên một nút trên trang tool (bấm "Sửa" ở bot),
+     dùng khi muốn thêm người nhận khác hoặc một nhóm.
 
 4. THÊM KÊNH YOUTUBE
    - Mục "Thêm kênh": dán link kênh (youtube.com/@tenkenh), @tenkenh hoặc link 1 video của kênh.

@@ -9,8 +9,9 @@ Process docs: `docs/company/cloud-multi-bot/` (the cloud/Vercel plan was dropped
 - `src/main.rs`: entry. Single instance (bind 4730, else ping `/api/ping` and open the browser), tray icon (`tray-icon` 0.27 + plain Win32 message loop; menu events via `MenuEvent::set_event_handler` taking an `Arc`), threads for the server and the scheduler. `windows_subsystem = "windows"` only in release.
 - `src/app.rs`: `App` = config/state in a `Mutex`, the periodic check (`run_scheduler`, `check_all`), and every operation the UI calls. Network calls never hold the data lock. `persist()` takes `save_lock` before copying so the newest snapshot is written last.
 - `src/server.rs`: `tiny_http`, one thread per request. Guards: Host must be `localhost:4730`/`127.0.0.1:4730`; writes need `Content-Type: application/json` and a same-origin `Origin` if present. Serves `ui/index.html` (embedded with `include_str!`) with a CSP. Has an HTTP test with raw TCP.
-- `src/net.rs`: `ureq` 3 agents (YouTube 25 s, Zalo 45 s; `http_status_as_error(false)`). Error texts never include the token or URL.
-- `src/feed.rs`: pure helpers + most unit tests (feed parsing, channel input parsing, diffing, message text).
+- `src/net.rs`: `ureq` 3 agents (YouTube 25 s, Zalo 45 s; `http_status_as_error(false)`). Error texts never include the token or URL. `channel_videos(id)` is the one way to read a channel: RSS feed (2 tries), then the uploads playlist (see Gotchas).
+- `src/feed.rs`: pure helpers + most unit tests (feed parsing, uploads-playlist parsing, channel input parsing, diffing, message text).
+- `dev/linux/`: a second small crate that includes `src/*.rs` by path with a stand-in `win.rs`, so the core (web UI, API, scheduler) builds, tests and runs on Linux without the tray: `cd dev/linux && cargo test`, `NOTIYT_DATA_DIR=<dir> cargo run`. Tokens are only base64 there. The Windows-only parts (`main.rs`, `win.rs`, `icon.rs`, `build.rs`) are not compiled by it.
 - `src/model.rs`: `Config` / `State` serde types (camelCase, tolerant of old files) and `sanitize()`.
 - `src/store.rs`: files in `%APPDATA%\NotiYouTube` (override with env `NOTIYT_DATA_DIR` for dev/tests), atomic writes, `app.log` (rotated at 1 MB).
 - `src/win.rs`: DPAPI (`dpapi:<base64>`; plain values are read as-is), HKCU Run value `NotiYouTube` = `"<exe>" --background`, `ShellExecuteW`, `MessageBoxW`, local time.
@@ -27,8 +28,10 @@ Process docs: `docs/company/cloud-multi-bot/` (the cloud/Vercel plan was dropped
 - Shorts are detected by `/shorts/` in the feed link; with `skipShorts` they are remembered without sending.
 - Channel pages are fetched only for YouTube hosts (`feed::is_youtube_url`).
 - Never log or return a token; the UI only gets `tokenMasked`.
+- The bot never answers Zalo messages by itself. A bot without recipients shows the "connect" panel (`connectPanel` / `connectBot` in `ui/index.html`): the page long-polls `POST /api/bots/{id}/updates` (at most 9 rounds, started automatically only right after the bot is added, otherwise by a button), saves the single chat it finds as the recipient and sends the test message, which is the reply the user sees in Zalo. Several chats: the user picks. Added 23/12 after a friend typed "Lấy chat ID" into Zalo and waited for an answer; UI-only change, tested with a fake API + Playwright on Linux; released in 1.1.1.
 
 ## Gotchas
+- YouTube's RSS server (`/feeds/videos.xml`, header `server: YouTube RSS Feeds server`) has outages where it answers most requests with HTTP 503 at random, for every channel and from any network (23/12: 85 % of requests; a friend's install showed the error on all four channels). Retrying is not enough, so `net::channel_videos` falls back to the uploads playlist `UU<id without UC>` read through the page API (`POST youtubei/v1/browse`, `browseId: VL<playlist>`, client WEB, `hl: en`; ~50 KB gzipped, 100 videos as `lockupViewModel` items, no publish time, no Short mark). Rules that keep the fallback from sending old videos: only entries **before the first remembered video** within the top 30 count as new, at most 15 (`feed::new_uploads`); an empty answer is a failure, never "no videos"; Shorts are told apart by reading the `UUSH<id>` playlist only when there is something new (if that fails and `skipShorts` is on, the round fails and is retried). Measured on six channels: the 15 RSS entries are exactly the first 15 of the uploads list, same order, so switching sources does not re-announce anything. The page API format is undocumented and may change: a change shows as the RSS error coming back, not as wrong alerts.
 - Feed requests must use a unique URL (`feed::feed_url(id, nonce)`, `&nc=<nanos>`): YouTube's cache served the plain feed URL 10+ minutes stale (still listing deleted videos, missing a new public one) on 3 of 4 requests (22/12, fixed in 1.0.1).
 - Never start the app (or any long-lived child) with `std::process::Command`: it always inherits handles, and tiny_http's `try_clone`d connection sockets are inheritable, so the child keeps old browser connections open and the UI hangs. Use `win::spawn_detached` (`CreateProcessW`, bInheritHandles = FALSE); test `win::tests::spawned_process_does_not_keep_our_sockets_open`.
 - Dev/test overrides: `NOTIYT_DATA_DIR`, `NOTIYT_PORT` (run a test copy next to the real one on 4730), `NOTIYT_UPDATE_URL` (fake release server; http allowed only on its host).
@@ -37,5 +40,14 @@ Process docs: `docs/company/cloud-multi-bot/` (the cloud/Vercel plan was dropped
 - Zalo `getUpdates` (the "Lấy chat ID" button) steals updates from any other program long-polling the same bot (the director's bot is shared with `flow-AI/video-autopilot`).
 - The exe is unsigned: SmartScreen warns on first run.
 
+## Releasing (the director's rule, 23/12)
+When the director says **"push"** for this repo it means the whole thing, like DFlow: commit, push `main`, and publish a new version that every install picks up with its "Cập nhật ngay" button. Steps:
+1. Bump `version` in `Cargo.toml`, the `noti-youtube` entry in `Cargo.lock` and `dev/linux/Cargo.toml` (same number), and add a `## <version>` section to `CHANGELOG.md` (Vietnamese, for users: it becomes the release notes shown in the app).
+2. Commit, `git push origin main`, then `git tag v<version> && git push origin v<version>` (push that one tag, never `--tags`).
+3. `.github/workflows/release.yml` (windows-latest, GNU toolchain) runs the tests, `packaging\package.ps1`, starts the packaged exe and asks it its version, then `gh release create` with the three files of `dist\release\`. Watch it: `GH_TOKEN=$(gh auth token -u hoangduytn1703) gh run watch -R hoangduytn1703/noti-youtube`. It is done only when the release shows on GitHub with `NotiYouTube.exe` + `.sha256`.
+4. If the build fails before publishing: fix, commit, push, and move the tag (`git tag -f v<version> && git push -f origin v<version>`); nobody has that version yet. Never move a tag that was published: bump the version instead.
+No Windows machine is needed. "Run workflow" by hand builds and tests without publishing.
+
 ## Commands
-`cargo test`, `cargo run` (debug, console), `cargo build --release`, `powershell -ExecutionPolicy Bypass -File packaging\package.ps1`.
+On Linux (no Windows build possible there): `cd dev/linux && cargo test` / `cargo run`; Rust is installed per user in `~/.cargo` on the office machine (not on PATH: `export PATH=$HOME/.cargo/bin:$PATH`).
+On Windows: `cargo test`, `cargo run` (debug, console), `cargo build --release`, `powershell -ExecutionPolicy Bypass -File packaging\package.ps1`.

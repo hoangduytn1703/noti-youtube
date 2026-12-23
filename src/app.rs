@@ -114,11 +114,6 @@ fn new_id(prefix: &str) -> String {
 }
 
 /// Feed URL that bypasses YouTube's stale cache (unique per request).
-fn fresh_feed_url(channel_id: &str) -> String {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    feed::feed_url(channel_id, nanos)
-}
-
 fn latest_of(feed: &Feed) -> Option<LatestVideo> {
     feed.videos.first().map(|v: &Video| LatestVideo {
         id: v.id.clone(),
@@ -244,8 +239,35 @@ impl App {
     }
 
     fn check_channel(&self, channel: &Channel) -> Result<usize, String> {
-        let feed = feed::parse_feed(&self.net.fetch_youtube(&fresh_feed_url(&channel.id))?);
+        let loaded = self.net.channel_videos(&channel.id)?;
+        let feed = loaded.feed;
         let id = channel.id.clone();
+
+        // What may be new. The uploads list (read when the RSS feed is down) is longer than the feed
+        // and does not say which videos are Shorts.
+        let candidates: Vec<Video> = if loaded.from_uploads {
+            let (seen, skip_shorts) = {
+                let d = lock(&self.data);
+                (d.state.seen.get(&id).cloned(), d.config.skip_shorts)
+            };
+            match seen {
+                None => feed.videos.clone(), // first run: everything is remembered, nothing sent
+                Some(seen) => {
+                    let mut fresh = feed::new_uploads(&seen, &feed.videos);
+                    if !fresh.is_empty() {
+                        match self.net.channel_shorts(&id) {
+                            Ok(shorts) => feed::mark_shorts(&mut fresh, &shorts),
+                            // Rather late than a Short the user asked not to get: next round.
+                            Err(e) if skip_shorts => return Err(e),
+                            Err(_) => {}
+                        }
+                    }
+                    fresh
+                }
+            }
+        } else {
+            feed.videos.clone()
+        };
 
         // Decide what to send while holding the lock; send without it.
         let (name, to_send, targets) = {
@@ -261,8 +283,14 @@ impl App {
             let meta = state.meta.entry(id.clone()).or_default();
             meta.last_checked_at = Some(now_iso());
             meta.last_error = None;
-            meta.latest = latest_of(&feed);
-            match feed::diff_videos(state.seen.get(&id), &feed.videos, config.skip_shorts) {
+            let mut latest = latest_of(&feed);
+            if let (Some(new), Some(old)) = (latest.as_mut(), meta.latest.as_ref()) {
+                if new.published.is_empty() && new.id == old.id {
+                    *new = old.clone(); // the uploads list has no publish time: keep what the feed said
+                }
+            }
+            meta.latest = latest;
+            match feed::diff_videos(state.seen.get(&id), &candidates, config.skip_shorts) {
                 Diff::FirstRun { seen } => {
                     state.seen.insert(id.clone(), seen);
                     log(&format!("Bắt đầu theo dõi \"{}\" ({} video hiện có, không gửi lại).", config.channels[idx].name, feed.videos.len()));
@@ -389,11 +417,11 @@ impl App {
         if lock(&self.data).config.channels.iter().any(|c| c.id == id) {
             return Ok((id, None));
         }
-        let xml = self
+        let loaded = self
             .net
-            .fetch_youtube(&fresh_feed_url(&id))
+            .channel_videos(&id)
             .map_err(|e| format!("Tìm thấy kênh nhưng không đọc được danh sách video: {e}"))?;
-        Ok((id, Some(feed::parse_feed(&xml))))
+        Ok((id, Some(loaded.feed)))
     }
 
     /// Add many channels (one per line). Video already on a channel are remembered, not sent.
@@ -495,11 +523,11 @@ impl App {
 
         // Re-enabling: videos uploaded while paused are not announced; remember the feed as it is now.
         let primed = if enabled == Some(true) && !was_enabled {
-            let xml = self
+            let loaded = self
                 .net
-                .fetch_youtube(&fresh_feed_url(id))
+                .channel_videos(id)
                 .map_err(|e| UserError(format!("Không bật lại được: {e}")))?;
-            Some(feed::parse_feed(&xml))
+            Some(loaded.feed)
         } else {
             None
         };
