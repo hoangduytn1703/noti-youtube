@@ -1,6 +1,6 @@
 //! Local web UI + JSON API on 127.0.0.1 (tiny_http, one thread per request).
 
-use crate::app::{SharedApp, UserError};
+use crate::app::{Res, SettingsChange, SharedApp, UserError};
 use serde_json::{Value, json};
 use std::io::{Cursor, Read};
 use tiny_http::{Header, Method, Request, Response, Server};
@@ -160,19 +160,23 @@ fn route(req: &mut Request, app: &SharedApp, hosts: &[String; 2]) -> Resp {
 
             (Method::Put, ["api", "settings"]) => {
                 let body = read_json(req)?;
-                let interval = match body.get("intervalMin") {
-                    None => None,
-                    Some(v) => Some(
-                        v.as_u64()
+                let whole = |key: &str, what: &str| -> Res<Option<u32>> {
+                    match body.get(key) {
+                        None => Ok(None),
+                        Some(v) => v
+                            .as_u64()
                             .and_then(|n| u32::try_from(n).ok())
-                            .ok_or_else(|| UserError("Số phút phải là số nguyên.".into()))?,
-                    ),
+                            .map(Some)
+                            .ok_or_else(|| UserError(format!("{what} phải là số nguyên."))),
+                    }
                 };
-                app.update_settings(
-                    interval,
-                    body.get("skipShorts").and_then(Value::as_bool),
-                    body.get("autostart").and_then(Value::as_bool),
-                )?;
+                app.update_settings(SettingsChange {
+                    interval_min: whole("intervalMin", "Số phút")?,
+                    skip_shorts: body.get("skipShorts").and_then(Value::as_bool),
+                    autostart: body.get("autostart").and_then(Value::as_bool),
+                    history_page_size: whole("historyPageSize", "Số thông báo mỗi trang")?,
+                    hide_bots: body.get("hideBots").and_then(Value::as_bool),
+                })?;
                 json_resp(200, &json!({ "status": app.snapshot() }))
             }
             (Method::Post, ["api", "update", "check"]) => {
@@ -266,6 +270,17 @@ mod tests {
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).unwrap()).unwrap();
         assert_eq!(saved["intervalMin"], 7);
         assert_eq!(saved["skipShorts"], true);
+        assert_eq!(saved["historyPageSize"], 10, "a field that was not sent keeps its value");
+        let put = |body: &str| http(port, "PUT", "/api/settings", &[("Host", &host), json_h, ("Origin", &me)], body);
+        let (s, body) = put(r#"{"historyPageSize":500}"#);
+        assert_eq!(s, 400);
+        assert!(body.contains("5 đến 50"));
+        let (s, body) = put(r#"{"historyPageSize":20,"hideBots":true}"#);
+        assert_eq!(s, 200);
+        let status: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(status["status"]["settings"]["historyPageSize"], 20);
+        assert_eq!(status["status"]["settings"]["hideBots"], true);
+        assert_eq!(status["status"]["settings"]["intervalMin"], 7);
         assert!(saved["bots"][0]["token"].as_str().unwrap().starts_with("dpapi:"), "token stays encrypted on disk");
 
         // Validation errors are 400s with a message.

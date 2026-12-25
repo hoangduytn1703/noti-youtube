@@ -47,6 +47,7 @@
   main { padding: 8px 0 32px; display: grid; gap: 16px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
   .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .h-act { margin-left: auto; font-size: 13px; }
   .count { font-weight: 600; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; }
   .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
   code { font: 12.5px/1.4 ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
@@ -62,10 +63,11 @@
   .btn.small { font-size: 13px; padding: 5px 10px; min-height: 32px; }
   .btn.link { border: 0; background: none; color: var(--primary); padding: 0; min-height: 0; font-weight: 600; }
 
-  input[type=text], input[type=password], input[type=number], textarea {
+  input[type=text], input[type=password], input[type=number], textarea, select {
     font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
     border-radius: 8px; padding: 8px 12px; width: 100%; min-height: 38px; }
-  input:focus-visible, textarea:focus-visible { border-color: var(--primary); }
+  input:focus-visible, textarea:focus-visible, select:focus-visible { border-color: var(--primary); }
+  select { width: auto; cursor: pointer; }
   textarea { resize: vertical; }
   textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; }
 
@@ -164,6 +166,10 @@
   .history time { color: var(--muted); font-variant-numeric: tabular-nums; }
   .history .h-ch, .history .h-via { color: var(--muted); }
   .history .h-title { color: var(--text); overflow-wrap: anywhere; }
+  .pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .pager[hidden] { display: none; }
+  .pager .where { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-right: auto; }
+  .pager .btn:disabled { cursor: default; opacity: .45; }
   .empty { color: var(--muted); font-size: 14px; padding: 8px 0 2px; margin: 0; }
   .loading { color: var(--muted); font-size: 14px; }
 
@@ -195,6 +201,7 @@
     .info { flex-basis: calc(100% - 110px); }
     .ctrl { width: 100%; justify-content: space-between; padding-left: 110px; }
     .history li { grid-template-columns: 1fr; gap: 2px; }
+    .pager .where { flex-basis: 100%; }
     .grid2 { grid-template-columns: 1fr; }
     .bot-head .actions { margin-left: 0; width: 100%; }
   }
@@ -240,7 +247,8 @@
     </section>
 
     <section class="card" id="bots" aria-labelledby="botTitle">
-      <h2 id="botTitle">Bot Zalo <span id="botCount" class="count" hidden></span></h2>
+      <h2 id="botTitle">Bot Zalo <span id="botCount" class="count" hidden></span>
+        <button id="hideBotsBtn" class="btn link h-act" type="button" hidden>Ẩn mục này</button></h2>
       <ul id="botList" class="list"><li class="loading">Đang tải…</li></ul>
       <details id="addBot" class="add-bot">
         <summary>+ Thêm bot Zalo</summary>
@@ -267,8 +275,13 @@
     </section>
 
     <section class="card" aria-labelledby="histTitle">
-      <h2 id="histTitle">Đã báo gần đây</h2>
+      <h2 id="histTitle">Đã báo gần đây <span id="histCount" class="count" hidden></span></h2>
       <ul id="history" class="list history"><li class="loading">Đang tải…</li></ul>
+      <nav id="histPager" class="pager" aria-label="Các trang thông báo đã gửi" hidden>
+        <span id="histWhere" class="where" aria-live="polite"></span>
+        <button id="histNewer" class="btn small" type="button">‹ Mới hơn</button>
+        <button id="histOlder" class="btn small" type="button">Cũ hơn ›</button>
+      </nav>
     </section>
 
     <section class="card" aria-labelledby="setTitle">
@@ -283,6 +296,22 @@
           <label class="check"><input id="autostart" type="checkbox"> Tự chạy khi bật máy</label>
         </div>
         <p class="hint" style="margin:0">Nên để 3-5 phút: YouTube cập nhật danh sách video chậm vài phút, kiểm tra quá dày cũng không nhanh hơn.</p>
+        <div class="row">
+          <div class="field">
+            <label for="historyPageSize">Mục "Đã báo gần đây" hiện mỗi trang</label>
+            <div class="suffix">
+              <select id="historyPageSize">
+                <option value="5">5</option>
+                <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="50">50</option>
+              </select>
+              <span>thông báo</span>
+            </div>
+          </div>
+          <label class="check"><input id="hideBots" type="checkbox"> Ẩn mục Bot Zalo</label>
+        </div>
+        <p class="hint" style="margin:0">Ẩn mục Bot Zalo cho trang gọn hơn; bot vẫn báo bình thường. Cần thêm, sửa hay xoá bot thì bỏ tick ô này rồi lưu. Khi có bot chưa kết nối Zalo, mục này tự hiện lại.</p>
         <div class="actions-row"><button id="saveBtn" class="btn primary" type="submit">Lưu cài đặt</button></div>
         <p id="setMsg" class="msg" role="status"></p>
         <div class="actions-row version-row">
@@ -304,6 +333,7 @@
   let status = null;
   let settingsDirty = false;
   const keys = { channels: '', bots: '', history: '' };
+  let histPage = 0;                // page of "Đã báo gần đây" on screen, 0 = newest
   const openEditors = new Set();   // bot ids whose edit panel is open
   const connects = new Map();      // bot id -> { phase: 'waiting' | 'pick' | 'saving' | 'idle', text, kind, chats }
   const CONNECT_ROUNDS = 9;        // 9 long polls of ~20 s: about three minutes, then the user has to ask again
@@ -612,8 +642,17 @@
         del));
   }
 
+  // The card can be hidden in Cài đặt, but never while a bot still needs the user: no bot yet, a bot
+  // not connected to Zalo, or an edit panel left open.
+  function botsNeedUser(s) {
+    return !s.bots.length || s.bots.some((b) => !b.chatIds.length) || openEditors.size > 0;
+  }
+
   function renderBots(s) {
     const list = $('#botList');
+    const needed = botsNeedUser(s);
+    $('#bots').hidden = s.settings.hideBots && !needed;
+    $('#hideBotsBtn').hidden = needed || s.settings.hideBots;
     const key = JSON.stringify(s.bots);
     if (key === keys.bots || (keys.bots && (openEditors.size || inUse(list)))) return;
     keys.bots = key;
@@ -807,15 +846,27 @@
   }
 
   function renderHistory(s) {
-    const key = JSON.stringify(s.history) + Math.floor(Date.now() / 60000);
+    const size = s.settings.historyPageSize || 10;
+    const pages = Math.max(1, Math.ceil(s.history.length / size));
+    histPage = Math.min(Math.max(0, histPage), pages - 1);
+    const key = JSON.stringify([s.history, size, histPage]) + Math.floor(Date.now() / 60000);
     if (key === keys.history) return;
     keys.history = key;
     const list = $('#history');
+    const count = $('#histCount');
+    count.hidden = !s.history.length;
+    count.textContent = s.history.length;
+    $('#histPager').hidden = pages < 2;
     if (!s.history.length) {
       list.replaceChildren(el('li', { class: 'empty' }, 'Chưa báo video nào. Khi kênh có video mới, nó sẽ hiện ở đây.'));
       return;
     }
-    list.replaceChildren(...s.history.map((h) =>
+    const from = histPage * size;
+    const shown = s.history.slice(from, from + size);
+    $('#histWhere').textContent = `${from + 1}–${from + shown.length} trong ${s.history.length} thông báo · trang ${histPage + 1}/${pages}`;
+    $('#histNewer').disabled = histPage === 0;
+    $('#histOlder').disabled = histPage >= pages - 1;
+    list.replaceChildren(...shown.map((h) =>
       el('li', {},
         el('time', { datetime: h.at, title: new Date(h.at).toLocaleString('vi-VN') }, clock(h.at)),
         el('div', {},
@@ -830,6 +881,8 @@
     $('#interval').value = s.settings.intervalMin;
     $('#skipShorts').checked = s.settings.skipShorts;
     $('#autostart').checked = s.settings.autostart;
+    $('#historyPageSize').value = String(s.settings.historyPageSize);
+    $('#hideBots').checked = s.settings.hideBots;
   }
 
   // ---------- actions ----------
@@ -923,7 +976,28 @@
     } catch (err) { toast(err.message, true); refresh(); }
   });
 
-  for (const id of ['#interval', '#skipShorts', '#autostart']) $(id).addEventListener('input', () => { settingsDirty = true; });
+  for (const id of ['#interval', '#skipShorts', '#autostart', '#historyPageSize', '#hideBots']) {
+    $(id).addEventListener('input', () => { settingsDirty = true; });
+  }
+
+  function turnHistory(step) {
+    if (!status) return;
+    histPage += step;
+    renderHistory(status);
+    // Keep the pager under the pointer: the list above it changes height on the last page.
+    $('#histPager').scrollIntoView({ block: 'nearest' });
+  }
+  $('#histNewer').addEventListener('click', () => turnHistory(-1));
+  $('#histOlder').addEventListener('click', () => turnHistory(1));
+
+  $('#hideBotsBtn').addEventListener('click', async () => {
+    try {
+      const data = await busy($('#hideBotsBtn'), 'Đang ẩn…', () => api('PUT', '/api/settings', { hideBots: true }));
+      $('#hideBots').checked = true; // also when the settings form has unsaved edits
+      toast('Đã ẩn mục Bot Zalo. Muốn hiện lại: xuống Cài đặt, bỏ tick "Ẩn mục Bot Zalo".');
+      render(data.status, true);
+    } catch (err) { toast(err.message, true); }
+  });
 
   $('#settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -937,6 +1011,7 @@
     try {
       const data = await busy($('#saveBtn'), 'Đang lưu…', () => api('PUT', '/api/settings', {
         intervalMin, skipShorts: $('#skipShorts').checked, autostart: $('#autostart').checked,
+        historyPageSize: Number($('#historyPageSize').value), hideBots: $('#hideBots').checked,
       }));
       settingsDirty = false;
       setMsg(msg, 'Đã lưu cài đặt.', 'ok');

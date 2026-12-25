@@ -3,6 +3,12 @@
 Mỗi bản một mục `## <phiên bản>`. Mục của bản đang phát hành được đưa nguyên văn vào trang phát hành trên GitHub
 và hiện trong tool ở "Có bản mới → Có gì mới", nên viết cho người dùng đọc: ngắn, tiếng Việt, không thuật ngữ.
 
+## 1.1.3
+
+**Mới:**
+- **Mục "Đã báo gần đây" gọn hơn:** mỗi trang chỉ hiện 10 thông báo, bấm **Cũ hơn / Mới hơn** để xem tiếp (tool giữ 100 thông báo gần nhất). Muốn 5, 20 hay 50 thông báo một trang thì chọn ở **Cài đặt**.
+- **Ẩn được mục Bot Zalo:** bấm **Ẩn mục này** ở góc mục Bot Zalo, hoặc tick **Ẩn mục Bot Zalo** trong Cài đặt. Bot vẫn báo bình thường. Cần thêm, sửa hay xoá bot thì vào Cài đặt bỏ tick rồi lưu. Khi có bot chưa kết nối Zalo, mục này tự hiện lại để bạn không bỏ sót.
+
 ## 1.1.2
 
 **Sửa lỗi:**

@@ -2,7 +2,8 @@
 
 use crate::feed::{self, ChannelSpec, Diff, Feed, Video};
 use crate::model::{
-    Bot, Channel, ChannelMeta, Config, HISTORY_LIMIT, HistoryItem, INTERVAL_MAX, INTERVAL_MIN, LatestVideo, State,
+    Bot, Channel, ChannelMeta, Config, HISTORY_LIMIT, HISTORY_PAGE_MAX, HISTORY_PAGE_MIN, HistoryItem, INTERVAL_MAX,
+    INTERVAL_MIN, LatestVideo, State,
 };
 use crate::net::{ChatInfo, Net};
 use crate::store::{Store, log};
@@ -69,6 +70,16 @@ struct UpdateState {
     latest: Option<update::Release>,
     checked_at: Option<String>,
     error: Option<String>,
+}
+
+/// What `PUT /api/settings` may change; a field left `None` keeps its value.
+#[derive(Debug, Default)]
+pub struct SettingsChange {
+    pub interval_min: Option<u32>,
+    pub skip_shorts: Option<bool>,
+    pub autostart: Option<bool>,
+    pub history_page_size: Option<u32>,
+    pub hide_bots: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -698,10 +709,17 @@ impl App {
 
     // ---------- settings & status ----------
 
-    pub fn update_settings(&self, interval_min: Option<u32>, skip_shorts: Option<bool>, autostart: Option<bool>) -> Res<()> {
+    /// Only the fields that are `Some` change.
+    pub fn update_settings(&self, change: SettingsChange) -> Res<()> {
+        let SettingsChange { interval_min, skip_shorts, autostart, history_page_size, hide_bots } = change;
         if let Some(n) = interval_min {
             if !(INTERVAL_MIN..=INTERVAL_MAX).contains(&n) {
                 return Err(format!("Số phút phải từ {INTERVAL_MIN} đến {INTERVAL_MAX}.").into());
+            }
+        }
+        if let Some(n) = history_page_size {
+            if !(HISTORY_PAGE_MIN..=HISTORY_PAGE_MAX).contains(&n) {
+                return Err(format!("Số thông báo mỗi trang phải từ {HISTORY_PAGE_MIN} đến {HISTORY_PAGE_MAX}.").into());
             }
         }
         if let Some(on) = autostart {
@@ -717,6 +735,12 @@ impl App {
             }
             if let Some(s) = skip_shorts {
                 d.config.skip_shorts = s;
+            }
+            if let Some(n) = history_page_size {
+                d.config.history_page_size = n;
+            }
+            if let Some(h) = hide_bots {
+                d.config.hide_bots = h;
             }
             before != d.config.interval_min
         };
@@ -873,10 +897,12 @@ impl App {
                 "intervalMin": d.config.interval_min,
                 "skipShorts": d.config.skip_shorts,
                 "autostart": win::autostart_enabled(),
+                "historyPageSize": d.config.history_page_size,
+                "hideBots": d.config.hide_bots,
             },
             "bots": bots,
             "channels": channels,
-            "history": d.state.history.iter().take(50).collect::<Vec<_>>(),
+            "history": d.state.history,
             "lastRunAt": d.state.last_run_at,
             "nextRunAt": next_run.map(iso),
             "checking": self.checking.load(Ordering::SeqCst),

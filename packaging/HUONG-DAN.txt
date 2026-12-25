@@ -33,6 +33,8 @@ NOTI YOUTUBE - Bot Zalo báo khi kênh YouTube có video mới
    - "Kiểm tra mỗi ... phút": nên để 3-5 phút.
    - "Tự chạy khi bật máy": bật để tool tự chạy mỗi lần mở máy.
    - Máy phải bật (không ngủ) thì tool mới báo được.
+   - "Đã báo gần đây" hiện 10 thông báo mỗi trang (bấm "Cũ hơn" để xem tiếp); đổi số này ở Cài đặt.
+   - "Ẩn mục Bot Zalo": tick để trang gọn hơn, bot vẫn báo bình thường. Cần thêm / sửa / xoá bot thì bỏ tick rồi lưu.
 
 6. CẬP NHẬT
    - Khi có bản mới, đầu trang hiện "Có bản mới ..." -> bấm "Cập nhật ngay". Tool tự tải, tự khởi động lại,

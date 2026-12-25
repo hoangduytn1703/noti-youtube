@@ -7,6 +7,10 @@ pub const DEFAULT_INTERVAL_MIN: u32 = 5;
 pub const INTERVAL_MIN: u32 = 1;
 pub const INTERVAL_MAX: u32 = 1440;
 pub const HISTORY_LIMIT: usize = 100;
+/// How many "Đã báo gần đây" rows the page shows at a time.
+pub const HISTORY_PAGE_DEFAULT: u32 = 10;
+pub const HISTORY_PAGE_MIN: u32 = 5;
+pub const HISTORY_PAGE_MAX: u32 = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -15,11 +19,21 @@ pub struct Config {
     pub channels: Vec<Channel>,
     pub interval_min: u32,
     pub skip_shorts: bool,
+    pub history_page_size: u32,
+    /// The user asked to hide the "Bot Zalo" card; the page still shows it while a bot needs attention.
+    pub hide_bots: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { bots: Vec::new(), channels: Vec::new(), interval_min: DEFAULT_INTERVAL_MIN, skip_shorts: false }
+        Self {
+            bots: Vec::new(),
+            channels: Vec::new(),
+            interval_min: DEFAULT_INTERVAL_MIN,
+            skip_shorts: false,
+            history_page_size: HISTORY_PAGE_DEFAULT,
+            hide_bots: false,
+        }
     }
 }
 
@@ -104,6 +118,9 @@ impl Config {
         if !(INTERVAL_MIN..=INTERVAL_MAX).contains(&self.interval_min) {
             self.interval_min = DEFAULT_INTERVAL_MIN;
         }
+        if !(HISTORY_PAGE_MIN..=HISTORY_PAGE_MAX).contains(&self.history_page_size) {
+            self.history_page_size = HISTORY_PAGE_DEFAULT;
+        }
         let mut seen_bots: Vec<String> = Vec::new();
         self.bots.retain(|b| {
             let ok = !b.id.is_empty() && !b.token.is_empty() && !seen_bots.contains(&b.id);
@@ -179,13 +196,15 @@ mod tests {
             bots: vec![bot("a"), bot("a"), Bot { token: String::new(), ..bot("c") }],
             channels: vec![channel(Some(vec!["gone"])), channel(None), bad_channel],
             interval_min: 0,
-            skip_shorts: false,
+            history_page_size: 0,
+            ..Default::default()
         }
         .sanitize();
         assert_eq!(cfg.bots.len(), 1);
         assert_eq!(cfg.channels.len(), 1);
         assert_eq!(cfg.channels[0].bot_ids, None, "a list of only removed bots falls back to all bots");
         assert_eq!(cfg.interval_min, DEFAULT_INTERVAL_MIN);
+        assert_eq!(cfg.history_page_size, HISTORY_PAGE_DEFAULT);
     }
 
     #[test]
@@ -197,6 +216,8 @@ mod tests {
         assert_eq!(cfg.interval_min, 10);
         assert!(cfg.channels[0].enabled);
         assert_eq!(cfg.channels[0].bot_ids, None);
+        assert_eq!(cfg.history_page_size, HISTORY_PAGE_DEFAULT);
+        assert!(!cfg.hide_bots);
         let state: State = serde_json::from_str(r#"{"seen":{"UC":["a"]},"history":[]}"#).unwrap();
         assert_eq!(state.seen["UC"], ["a"]);
     }
