@@ -220,11 +220,29 @@ mod tests {
         req.push_str("\r\n");
         req.push_str(body);
         stream.write_all(req.as_bytes()).unwrap();
-        let mut resp = String::new();
-        stream.read_to_string(&mut resp).unwrap();
-        let status = resp[9..12].parse().unwrap();
-        let body = resp.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
-        (status, body)
+        // Bytes, not a String: the page is long enough to be sent chunked, and a chunk may end in the
+        // middle of a Vietnamese letter (it did on Windows, where the checked-out page has CRLF lines).
+        let mut resp = Vec::new();
+        stream.read_to_end(&mut resp).unwrap();
+        let split = resp.windows(4).position(|w| w == b"\r\n\r\n").expect("no end of headers");
+        let head = String::from_utf8(resp[..split].to_vec()).unwrap();
+        let status = head[9..12].parse().unwrap();
+        let mut body = &resp[split + 4..];
+        let mut text = Vec::new();
+        if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+            loop {
+                let line = body.windows(2).position(|w| w == b"\r\n").expect("no chunk size");
+                let size = usize::from_str_radix(std::str::from_utf8(&body[..line]).unwrap().trim(), 16).unwrap();
+                if size == 0 {
+                    break;
+                }
+                text.extend_from_slice(&body[line + 2..line + 2 + size]);
+                body = &body[line + 2 + size + 2..];
+            }
+        } else {
+            text.extend_from_slice(body);
+        }
+        (status, String::from_utf8(text).unwrap_or_else(|_| panic!("{method} {path}: the body is not UTF-8")))
     }
 
     #[test]
@@ -254,6 +272,7 @@ mod tests {
         let (s, body) = http(port, "GET", "/", &[("Host", &host)], "");
         assert_eq!(s, 200);
         assert!(body.contains("Noti YouTube"));
+        assert!(body.contains("Kênh đang theo dõi") && body.trim_end().ends_with("</html>"), "the whole page arrives intact");
 
         // Foreign Host (DNS rebinding), foreign Origin, non-JSON body.
         assert_eq!(http(port, "GET", "/api/status", &[("Host", "evil.example")], "").0, 403);
